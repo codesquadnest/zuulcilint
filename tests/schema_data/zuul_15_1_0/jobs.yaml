@@ -1,3 +1,4 @@
+---
 # Job attributes added or changed between Zuul 11.2.0 and 15.1.0.
 - job:
     name: base-15

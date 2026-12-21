@@ -1,3 +1,4 @@
+---
 # Zuul-launcher objects (image, flavor, label, section, provider) accepted in zuul.d.
 - image:
     name: debian-bookworm

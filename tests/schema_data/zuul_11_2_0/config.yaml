@@ -1,3 +1,4 @@
+---
 # Regression set: a configuration written for Zuul 11.2.0 that validated with the 11.2.0
 # schema and is still valid in Zuul 15.1.0.  It must keep validating.
 - pragma:

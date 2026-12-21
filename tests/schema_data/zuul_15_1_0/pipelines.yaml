@@ -1,3 +1,4 @@
+---
 # Pipeline attributes and driver options added or changed between Zuul 11.2.0 and 15.1.0,
 # plus the in-tree drivers (gitlab, pagure, git, smtp, sql, elasticsearch) that the schema
 # did not cover before.
