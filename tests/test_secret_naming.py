@@ -146,7 +146,7 @@ def test_pattern_is_not_accepted_on_other_rules(tmp_path):
         "version: 1\nrules:\n  check-inexistent-secrets: {level: warning, pattern: x}\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="invalid config"):
+    with pytest.raises(ValueError, match=r"invalid config.*'check-inexistent-secrets'.*'pattern'"):
         load_config(str(cfg))
 
 
