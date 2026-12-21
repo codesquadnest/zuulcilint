@@ -117,7 +117,7 @@ Add the code below to your `.pre-commit-config.yaml` file:
 
 ``` yaml
   - repo: https://github.com/codesquadnest/zuulcilint.git
-    rev: "1.0.0"
+    rev: "1.1.0"
     hooks:
       - id: zuulcilint
 ```
