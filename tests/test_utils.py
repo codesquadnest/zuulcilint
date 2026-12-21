@@ -278,3 +278,18 @@ def test_get_files_with_extension():
     files = zuulcilint_utils.get_files_with_extension(tmp_path, "yaml")
     size = 2
     assert len(files) == size
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("---\n", 0),
+        ("---\n- job: foo\n- job:\n- job: {}\n", 0),
+        ("---\n- job:\n    name: j\n", 1),
+    ],
+)
+def test_get_zuul_object_from_yaml_skips_empty_and_non_mapping(tmp_path, content, expected):
+    """Empty files and non-mapping objects yield no objects instead of crashing."""
+    path = tmp_path / "zuul.yaml"
+    path.write_text(content, encoding="utf-8")
+    assert len(zuulcilint_utils.get_zuul_object_from_yaml(ZuulObject.JOB, path)) == expected

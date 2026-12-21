@@ -61,8 +61,10 @@ def check_duplicated_jobs(
 
     for joblist in jobs.values():
         try:
-            sublist_set = {job["job"]["name"] for job in joblist}
-        except KeyError:
+            sublist_set = {
+                job["job"]["name"] for job in joblist if isinstance(job["job"].get("name"), str)
+            }
+        except (KeyError, TypeError, AttributeError):
             continue
         for job in sublist_set:
             if job in seen_items:
@@ -77,7 +79,9 @@ def _collect_known_nodeset_names(nodesets: list[dict]) -> set[str]:
     """Collect the names of all defined nodesets and their nodes."""
     nodeset_list = set()
     for nodeset in nodesets:
-        nodeset_list.add(nodeset["nodeset"]["name"])
+        name = nodeset["nodeset"].get("name")
+        if isinstance(name, str):
+            nodeset_list.add(name)
         try:
             node_list = nodeset["nodeset"]["nodes"]
         except KeyError:
@@ -183,17 +187,18 @@ def check_duplicate_semaphore(jobs: list[dict | None]) -> set[str]:
     playbook_semaphores: dict[str, set[str]] = {}
 
     for job in jobs:
-        if job is None or "job" not in job:
+        if not isinstance(job, dict) or not isinstance(job.get("job"), dict):
             continue
 
         job_def = job["job"]
         job_name = job_def.get("name")
-        if job_name is None:
+        if not isinstance(job_name, str):
             continue
 
-        job_semaphores.setdefault(job_name, set()).update(
-            _semaphore_names(job_def.get("semaphores")),
-        )
+        # ``semaphore`` is the deprecated singular alias of ``semaphores``.
+        names = job_semaphores.setdefault(job_name, set())
+        names.update(_semaphore_names(job_def.get("semaphores")))
+        names.update(_semaphore_names(job_def.get("semaphore")))
         playbooks = playbook_semaphores.setdefault(job_name, set())
         for run_type in _RUN_TYPES:
             run_entries = job_def.get(run_type) or []

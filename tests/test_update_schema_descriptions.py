@@ -271,8 +271,8 @@ def test_fetch_uses_pinned_url(monkeypatch):
         def __exit__(self, *_exc):
             return False
 
-        def read(self):
-            return b"hello"
+        def read(self, size=-1):
+            return b"hello"[:size] if size >= 0 else b"hello"
 
     def fake(url, timeout):
         seen.append((url, timeout))
@@ -281,3 +281,35 @@ def test_fetch_uses_pinned_url(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", fake)
     assert usd.load_doc("1.2.3", "config/job.rst", None) == "hello"
     assert seen[0][0] == "https://opendev.org/zuul/zuul/raw/tag/1.2.3/doc/source/config/job.rst"
+
+
+@pytest.mark.parametrize("ref", ["1.2.3/../../x", "a b", "..", "x?y=1", "tag#frag", ""])
+def test_fetch_rejects_invalid_ref(ref):
+    """Refs that are not plain tag names never reach the URL."""
+    with pytest.raises(usd.UpdateError, match="invalid Zuul ref"):
+        usd.load_doc(ref, "config/job.rst", None)
+
+
+def test_fetch_caps_response_size(monkeypatch):
+    """Oversized responses are rejected instead of being read into memory whole."""
+    monkeypatch.setattr(usd, "MAX_DOC_BYTES", 4)
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def read(self, size=-1):
+            return b"0123456789"[:size]
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda _url, timeout: _Resp())  # noqa: ARG005
+    with pytest.raises(usd.UpdateError, match="exceeds 4 bytes"):
+        usd.load_doc("1.2.3", "config/job.rst", None)
+
+
+def test_cli_write_keeps_lf_line_endings(mini_schema):
+    """The rewritten schema uses LF line endings (no CRLF on Windows)."""
+    assert usd.main(["--schema", str(mini_schema), "--docs-dir", str(DATA)]) == 0
+    assert b"\r\n" not in mini_schema.read_bytes()
