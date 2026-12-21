@@ -1,0 +1,33 @@
+---
+- secret:
+    name: site_credentials
+    data:
+      username: foo
+      password: bar
+
+- secret:
+    name: upload-token
+    data:
+      token: baz
+
+- job:
+    name: secret-as-string
+    secrets: site_credentials
+
+- job:
+    name: secret-as-list
+    secrets:
+      - site_credentials
+      - missing_string_secret
+
+- job:
+    name: secret-as-dict
+    secrets:
+      - name: token
+        secret: upload-token
+      - name: missing_var
+        secret: missing-dict-secret
+        pass-to-parent: true
+
+- job:
+    name: no-secrets

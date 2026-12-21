@@ -53,6 +53,7 @@
       "properties": {
         "check-duplicated-jobs":     {"$ref": "#/definitions/rule-severity"},
         "check-inexistent-nodesets": {"$ref": "#/definitions/rule-severity"},
+        "check-inexistent-secrets":  {"$ref": "#/definitions/rule-severity"},
         "check-duplicate-semaphore": {"$ref": "#/definitions/rule-severity"},
         "check-playbook-paths":      {"$ref": "#/definitions/rule-severity"}
       }

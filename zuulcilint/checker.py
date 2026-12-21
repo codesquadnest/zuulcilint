@@ -150,6 +150,54 @@ def check_inexistent_nodesets(
     return inexistent_nodesets
 
 
+def _job_secret_refs(job_secrets: str | dict | list | None) -> set[str]:
+    """Return the secret names referenced by a job's ``secrets`` value.
+
+    Items may be a string (the secret name) or a dict whose ``secret`` key is
+    the referenced secret name (``name`` is only the Ansible variable name).
+    """
+    if job_secrets is None:
+        return set()
+    if not isinstance(job_secrets, list):
+        job_secrets = [job_secrets]
+    refs = set()
+    for item in job_secrets:
+        if isinstance(item, str):
+            refs.add(item)
+        elif isinstance(item, dict) and isinstance(item.get("secret"), str):
+            refs.add(item["secret"])
+    return refs
+
+
+def check_inexistent_secrets(
+    secrets: list[dict],
+    jobs: list[dict | None],
+) -> set[str]:
+    """Check that all secrets referenced by jobs are defined.
+
+    Args:
+    ----
+        secrets: A list of Zuul secrets.
+        jobs: A list of Zuul jobs.
+
+    Returns:
+    -------
+        A set of referenced secret names that are not defined.
+
+    """
+    known = {
+        secret["secret"]["name"]
+        for secret in secrets
+        if isinstance(secret.get("secret"), dict) and "name" in secret["secret"]
+    }
+    inexistent_secrets = set()
+    for job in jobs:
+        if not isinstance(job, dict) or not isinstance(job.get("job"), dict):
+            continue
+        inexistent_secrets.update(_job_secret_refs(job["job"].get("secrets")) - known)
+    return inexistent_secrets
+
+
 _RUN_TYPES = ("pre-run", "run", "post-run", "cleanup-run")
 
 
