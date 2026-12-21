@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "zuulcilint"
-version = "1.3.0"
+version = "1.4.0"
 description = "Zuul CI linter"
 authors = ["Pedro Baptista <pedro.miguel.baptista@gmail.com>"]
 license = "MIT"
