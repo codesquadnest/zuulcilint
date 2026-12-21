@@ -101,7 +101,8 @@ poetry run zuulcilint --check-playbook-paths zuul.d/
 poetry run zuulcilint --warnings-as-errors zuul.d/
 ```
 
-The exit code is non-zero when errors are found. See
+The exit code is non-zero when errors are found, or when a path given on the
+command line does not exist (so a typo in a CI command cannot pass silently). See
 [docs/configuration.md](docs/configuration.md) for the optional configuration
 file (rule severities, include/exclude globs, ...).
 

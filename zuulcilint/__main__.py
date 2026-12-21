@@ -163,6 +163,12 @@ def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
         A list of Zuul YAML/YML files.
 
     """
+    missing = [file for file in files if not pathlib.Path(file).exists()]
+    if missing:
+        for file in missing:
+            print(f"error: path does not exist: {file}", file=sys.stderr)
+        sys.exit(1)
+
     zuul_yaml_files = defaultdict(list)
     for file in files:
         for file_type, paths in zuul_utils.get_zuul_yaml_files(pathlib.Path(file)).items():
