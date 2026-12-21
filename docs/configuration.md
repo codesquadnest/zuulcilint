@@ -30,6 +30,7 @@ rules:
   check-inexistent-nodesets: warning
   check-inexistent-secrets: warning
   check-duplicate-semaphore: error
+  check-secret-naming: disable
 ```
 
 **Wrapped (`zuulcilint:` key):**
@@ -54,7 +55,9 @@ Mixing both in the same file is rejected with an error.
 
 ## Rule Severities
 
-Each rule accepts one of: `error`, `warning`, `disable`.
+Each rule accepts one of: `error`, `warning`, `disable`, either as a plain
+string or as a mapping with a `level` key (`{level: warning}`). The mapping form
+of `check-secret-naming` also accepts a `pattern` (see below).
 
 | Rule | Default | Description |
 |------|---------|-------------|
@@ -63,6 +66,7 @@ Each rule accepts one of: `error`, `warning`, `disable`.
 | `check-inexistent-nodesets` | `warning` | Detect jobs referencing nodesets that are not defined. |
 | `check-inexistent-secrets` | `warning` | Detect jobs whose `secrets` reference a secret that is not defined in the scanned files. |
 | `check-duplicate-semaphore` | `error` | Detect jobs that declare the same semaphore in both `semaphores` and any playbook entry (`pre-run`, `run`, `post-run`, `cleanup-run`). |
+| `check-secret-naming` | `disable` | Opt-in. Detect defined secrets whose name does not match a naming pattern (see [Secret naming pattern](#secret-naming-pattern)). |
 
 Setting a rule to `disable` skips it entirely — it produces no output and does not affect the exit code.
 
@@ -73,6 +77,39 @@ zuul.d/jobs.yaml)`; a duplicated job lists the files defining it, e.g.
 `base (defined in zuul.d/a.yaml, zuul.d/b.yaml)`. An invalid playbook path is
 counted once per distinct path, job and file, so a path listed twice by the same
 job is reported once.
+
+A nodeset written inline in a job (a mapping with `nodes`) is not a reference to
+a named nodeset, so `check-inexistent-nodesets` does not report it; a nodeset
+given by name, or a named entry of an inline nodeset's `alternatives`, is checked.
+
+### Secret naming pattern
+
+`check-secret-naming` checks the `name` of every secret defined in the scanned
+files against a regular expression (Python `re` syntax). The **whole** name must
+match, so `^`/`$` anchors are not needed. The default, `[a-z][a-z0-9_]*`,
+encodes the underscore convention: a lowercase letter followed by lowercase
+letters, digits and underscores (`site_credentials` passes, `site-credentials`
+and `SiteCredentials` do not). Zuul itself accepts any name, which is why the
+rule is disabled by default.
+
+```yaml
+version: 1
+rules:
+  check-secret-naming: warning          # default pattern
+```
+
+```yaml
+version: 1
+rules:
+  check-secret-naming:
+    level: error
+    pattern: "[a-z][a-z0-9-]*"          # allow dashes instead
+```
+
+A pattern that is not a valid regular expression is a configuration error (exit
+status 1). Each finding names the secret and the file(s) defining it, e.g.
+`Site-Creds (in zuul.d/secrets.yaml)`; in json/yaml reports the defining file is
+the finding's `file`.
 
 Promoting a default-`warning` rule to `error` causes a non-zero exit when that rule finds issues.
 

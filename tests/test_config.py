@@ -299,7 +299,7 @@ def test_cli_no_config_preserves_existing_behavior(tmp_path, monkeypatch, capsys
         main(["tests/zuul_data"])
     assert exc_info.value.code == 0
     out = capsys.readouterr().out
-    assert "Found 5 inexistent nodesets" in out
+    assert "Found 1 inexistent nodesets" in out
     assert "Found 1 duplicate jobs" in out
 
 
@@ -430,7 +430,7 @@ def test_cli_total_warnings_counts_yml_files(capsys):
     """The warnings total includes files skipped for their ``.yml`` extension."""
     with pytest.raises(SystemExit):
         main(["tests/zuul_data"])
-    assert "Total warnings: 9" in capsys.readouterr().out
+    assert "Total warnings: 5" in capsys.readouterr().out
 
 
 def test_inexistent_secrets_rule(tmp_path, monkeypatch, capsys):

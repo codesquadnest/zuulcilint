@@ -20,6 +20,7 @@ _RULE_FINDINGS = {
     "inexistent_secrets": ("check-inexistent-secrets", "inexistent secret"),
     "duplicate_semaphores": ("check-duplicate-semaphore", "duplicate semaphore"),
     "playbook_paths": ("check-playbook-paths", "invalid playbook path"),
+    "secret_naming": ("check-secret-naming", "secret name does not match naming pattern"),
 }
 
 

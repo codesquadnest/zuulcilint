@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sys
 
 import yaml
 from jsonschema import Draft201909Validator
+
+from zuulcilint.checker import DEFAULT_SECRET_NAME_PATTERN
 
 _CONFIG_SCHEMA_PATH = pathlib.Path(__file__).parent / "config-schema.json"
 _CONFIG_SCHEMA: dict = json.loads(_CONFIG_SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -25,6 +28,7 @@ VALID_RULES = frozenset(
         "check-inexistent-nodesets",
         "check-inexistent-secrets",
         "check-duplicate-semaphore",
+        "check-secret-naming",
     },
 )
 
@@ -34,12 +38,21 @@ VALID_SEVERITIES = frozenset({"error", "warning", "disable"})
 # check-playbook-paths defaults to "disable" because it is opt-in: it only runs
 # when the --check-playbook-paths CLI flag is given, or when a config file
 # explicitly sets its severity to "error" or "warning".
+# check-secret-naming is opt-in too: Zuul secret names are free-form (dashes
+# are valid), so a naming convention is a project choice, not an error.
 DEFAULT_RULES: dict[str, str] = {
     "check-playbook-paths": "disable",
     "check-duplicated-jobs": "warning",
     "check-inexistent-nodesets": "warning",
     "check-inexistent-secrets": "warning",
     "check-duplicate-semaphore": "error",
+    "check-secret-naming": "disable",
+}
+
+# Per-rule options (besides the severity) and their defaults. A rule written in
+# the dict form may set them next to ``level``.
+DEFAULT_RULE_OPTIONS: dict[str, dict] = {
+    "check-secret-naming": {"pattern": DEFAULT_SECRET_NAME_PATTERN},
 }
 
 
@@ -50,6 +63,7 @@ def _default_config() -> dict:
         "exclude": [],
         "warnings-as-errors": False,
         "rules": DEFAULT_RULES.copy(),
+        "rule-options": {rule: opts.copy() for rule, opts in DEFAULT_RULE_OPTIONS.items()},
     }
 
 
@@ -97,6 +111,8 @@ def _load_and_validate(path: pathlib.Path) -> dict:
         msg = f"{path}: invalid config — {messages}"
         raise ValueError(msg)
 
+    _validate_secret_name_pattern(path, raw)
+
     # Semantic validation: version value.
     # Rule names and severity values are validated by the JSON schema above.
     if raw.get("version") != 1:
@@ -106,17 +122,37 @@ def _load_and_validate(path: pathlib.Path) -> dict:
     return raw
 
 
+def _validate_secret_name_pattern(path: pathlib.Path, raw: dict) -> None:
+    """Reject a check-secret-naming pattern that is not a valid regular expression."""
+    rule = (raw.get("rules") or {}).get("check-secret-naming")
+    if not isinstance(rule, dict) or "pattern" not in rule:
+        return
+    try:
+        re.compile(rule["pattern"])
+    except re.error as exc:
+        msg = (
+            f"{path}: invalid config — rules.check-secret-naming.pattern "
+            f"{rule['pattern']!r} is not a valid regular expression: {exc}"
+        )
+        raise ValueError(msg) from exc
+
+
 def _merge(base: dict, override: dict) -> None:
     """Merge *override* into *base* in-place.
 
     Applies the single loaded config file on top of the built-in defaults so
     that partial config files work correctly (unspecified keys keep defaults).
-    Rule entries are merged individually; all other keys are replaced outright.
+    Rule entries are merged individually (options given next to ``level`` go
+    to ``rule-options``); all other keys are replaced outright.
     """
     for key, value in override.items():
         if key == "rules":
             for rule, sev in value.items():
                 base["rules"][rule] = _resolve_severity(sev)
+                if isinstance(sev, dict):
+                    options = {k: v for k, v in sev.items() if k != "level"}
+                    if options:
+                        base["rule-options"].setdefault(rule, {}).update(options)
         else:
             base[key] = value
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -231,41 +232,36 @@ def _collect_known_nodeset_names(nodesets: list[dict]) -> set[str]:
     return nodeset_list
 
 
-def _job_nodesets(job: dict) -> list[dict] | None:
-    """Return the nodeset entries referenced by a job, or None if it has none."""
-    try:
-        if isinstance(job["job"]["nodeset"], str):
-            return [{"name": job["job"]["nodeset"]}]
-        return job["job"]["nodeset"]["nodes"]
-    except KeyError:
-        return None
+def _nodeset_refs(value: object) -> set[str]:
+    """Return the named nodesets referenced by a job's ``nodeset`` value.
+
+    The value is either the name of a nodeset (a string) or an inline nodeset
+    (a mapping). An inline nodeset with ``nodes`` defines its nodes itself and
+    references nothing (#311); one with ``alternatives`` references each
+    alternative given by name (inline alternatives are followed recursively).
+    """
+    if isinstance(value, str):
+        return {value}
+    if not isinstance(value, dict):
+        return set()
+    alternatives = value.get("alternatives")
+    if not isinstance(alternatives, list):
+        return set()
+    refs: set[str] = set()
+    for alternative in alternatives:
+        refs |= _nodeset_refs(alternative)
+    return refs
+
+
+def _job_nodeset_refs(job: dict) -> set[str]:
+    """Return the names of the named nodesets a job references."""
+    job_def = job.get("job")
+    return _nodeset_refs(job_def.get("nodeset")) if isinstance(job_def, dict) else set()
 
 
 def _missing_nodesets(job: dict, nodeset_list: set[str]) -> set[str]:
     """Return the nodeset names a job references that aren't known nodesets."""
-    job_nodesets = _job_nodesets(job)
-    if job_nodesets is None:
-        return set()
-    missing: set[str] = set()
-    for nodeset in job_nodesets:
-        _record_inexistent_nodeset(nodeset, job_nodesets, nodeset_list, missing)
-    return missing
-
-
-def _record_inexistent_nodeset(
-    nodeset: dict | str,
-    job_nodesets: list[dict] | dict,
-    nodeset_list: set[str],
-    inexistent_nodesets: set[str],
-) -> None:
-    """Add nodeset's name to inexistent_nodesets if it isn't a known nodeset."""
-    try:
-        if nodeset["name"] not in nodeset_list:
-            inexistent_nodesets.add(nodeset["name"])
-    except TypeError:
-        name = job_nodesets.get("name", None)
-        if name and name not in nodeset_list:
-            inexistent_nodesets.add(job_nodesets["name"])
+    return _job_nodeset_refs(job) - nodeset_list
 
 
 def _group_references(refs: Iterable[tuple[str, Reference]]) -> list[Finding]:
@@ -390,6 +386,41 @@ def check_inexistent_secrets(
 
     """
     return {finding.name for finding in find_inexistent_secrets(secrets, {None: jobs})}
+
+
+DEFAULT_SECRET_NAME_PATTERN = "[a-z][a-z0-9_]*"  # noqa: S105 -- a regex, not a credential
+
+
+def find_secret_naming_violations(
+    secrets_by_file: Mapping[pathlib.Path | str | None, list[dict | None]],
+    pattern: str = DEFAULT_SECRET_NAME_PATTERN,
+) -> list[Finding]:
+    """Find defined secrets whose name does not match a naming pattern.
+
+    The whole name must match (``re.fullmatch``), so the pattern needs no
+    ``^``/``$`` anchors.
+
+    Args:
+    ----
+        secrets_by_file: Zuul secrets grouped by the file defining them.
+        pattern: Regular expression secret names must match in full.
+
+    Returns:
+    -------
+        A sorted list of findings, one per offending secret name, referencing
+        every file defining it.
+
+    """
+    regex = re.compile(pattern)
+    refs = []
+    for file, secrets in secrets_by_file.items():
+        for secret in secrets or []:
+            if not isinstance(secret, dict) or not isinstance(secret.get("secret"), dict):
+                continue
+            name = secret["secret"].get("name")
+            if isinstance(name, str) and regex.fullmatch(name) is None:
+                refs.append((name, Reference(None, _file_str(file))))
+    return _group_references(refs)
 
 
 _RUN_TYPES = ("pre-run", "run", "post-run", "cleanup-run")

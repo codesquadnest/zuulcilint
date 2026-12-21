@@ -294,6 +294,9 @@ def print_warnings(
     n_secret = _warning_count(
         results["inexistent_secrets"], rule_severities, "check-inexistent-secrets",
     )
+    n_secret_naming = _warning_count(
+        results["secret_naming"], rule_severities, "check-secret-naming",
+    )
     n_duplicate_semaphores = (
         len(results["duplicate_semaphores"])
         if rule_severities.get("check-duplicate-semaphore") == "warning"
@@ -310,6 +313,7 @@ def print_warnings(
         + n_duplicate_jobs
         + n_nodeset
         + n_secret
+        + n_secret_naming
         + n_duplicate_semaphores
         + n_playbook_paths
     )
@@ -349,6 +353,14 @@ def print_warnings(
         severity,
     )
 
+    _print_findings(
+        "Secret naming",
+        "secret names not matching the naming pattern",
+        results["secret_naming"],
+        n_secret_naming,
+        severity,
+    )
+
     if n_duplicate_semaphores:
         zuul_utils.print_bold(f"Duplicate semaphore {severity.value}s:", severity)
         zuul_utils.print_bold(f"Found {n_duplicate_semaphores} duplicate semaphores", None)
@@ -375,6 +387,7 @@ def _rule_counts(results: dict) -> dict[str, int]:
         "check-inexistent-secrets": len(results["inexistent_secrets"]),
         "check-duplicate-semaphore": len(results["duplicate_semaphores"]),
         "check-playbook-paths": len(results["playbook_paths"]),
+        "check-secret-naming": len(results["secret_naming"]),
     }
 
 
@@ -402,6 +415,8 @@ def _build_extra_message(
         extra_msg += f"\nDuplicated semaphores errors: {counts['check-duplicate-semaphore']}"
     if severities["check-playbook-paths"] == "warning" and counts["check-playbook-paths"]:
         extra_msg += f"\nPlaybook path errors: {counts['check-playbook-paths']}"
+    if severities["check-secret-naming"] == "warning" and counts["check-secret-naming"]:
+        extra_msg += f"\nSecret naming errors: {counts['check-secret-naming']}"
     return extra_msg
 
 
@@ -418,6 +433,8 @@ def _build_error_message(
         err_msg += f"\nDuplicated semaphores: {counts['check-duplicate-semaphore']}"
     if severities["check-playbook-paths"] == "error" and counts["check-playbook-paths"]:
         err_msg += f"\nPlaybook path errors: {counts['check-playbook-paths']}"
+    if severities["check-secret-naming"] == "error" and counts["check-secret-naming"]:
+        err_msg += f"\nSecret naming errors: {counts['check-secret-naming']}"
     if n_yaml_errors:
         err_msg += f"\nYAML validation errors: {n_yaml_errors}"
 
@@ -650,6 +667,30 @@ def _run_inexistent_secrets_check(zuul_good_yaml: list[pathlib.Path], rule_sever
     return inexistent_secrets
 
 
+def _run_secret_naming_check(
+    zuul_good_yaml: list[pathlib.Path],
+    rule_severities: dict,
+    pattern: str,
+) -> list:
+    """Run the opt-in secret-naming check, skipping it unless enabled in config."""
+    default = DEFAULT_RULES["check-secret-naming"]
+    if rule_severities.get("check-secret-naming", default) == "disable":
+        return []
+
+    zuul_utils.print_bold("Checking secret names", MsgSeverity.INFO)
+    secret_naming = zuul_checker.find_secret_naming_violations(
+        {
+            file_path: get_all_zuul_objects_by_type([file_path], ZuulObject.SECRET)
+            for file_path in zuul_good_yaml
+        },
+        pattern,
+    )
+    _print_check_findings(secret_naming, f"All secret names match '{pattern}'")
+    if secret_naming:
+        print(f"Secret names must match '{pattern}'")
+    return secret_naming
+
+
 def _run_duplicate_semaphore_check(
     zuul_good_yaml: list[pathlib.Path],
     rule_severities: dict,
@@ -762,6 +803,7 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
         "inexistent_secrets": [],
         "duplicate_semaphores": [],
         "playbook_paths": [],
+        "secret_naming": [],
     }
 
     # Lint all Zuul YAML files
@@ -781,6 +823,11 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
     results["duplicate_semaphores"] = _run_duplicate_semaphore_check(
         zuul_good_yaml,
         rule_severities,
+    )
+    results["secret_naming"] = _run_secret_naming_check(
+        zuul_good_yaml,
+        rule_severities,
+        config["rule-options"]["check-secret-naming"]["pattern"],
     )
 
     if args.output_format != "text":

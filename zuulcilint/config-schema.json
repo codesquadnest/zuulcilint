@@ -55,7 +55,31 @@
         "check-inexistent-nodesets": {"$ref": "#/definitions/rule-severity"},
         "check-inexistent-secrets":  {"$ref": "#/definitions/rule-severity"},
         "check-duplicate-semaphore": {"$ref": "#/definitions/rule-severity"},
-        "check-playbook-paths":      {"$ref": "#/definitions/rule-severity"}
+        "check-playbook-paths":      {"$ref": "#/definitions/rule-severity"},
+        "check-secret-naming": {
+          "description": "Severity, or a dict with 'level' and an optional 'pattern': a regular expression every defined secret name must match in full.",
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["error", "warning", "disable"]
+            },
+            {
+              "type": "object",
+              "required": ["level"],
+              "additionalProperties": false,
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "enum": ["error", "warning", "disable"]
+                },
+                "pattern": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          ]
+        }
       }
     }
   }

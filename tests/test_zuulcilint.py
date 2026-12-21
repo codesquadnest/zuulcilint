@@ -33,7 +33,7 @@ def test_warnings():
     )
 
     assert result.returncode == 0
-    assert "Found 5 inexistent nodesets" in result.stdout.decode("utf-8")
+    assert "Found 1 inexistent nodesets" in result.stdout.decode("utf-8")
     assert "Found 2 inexistent secrets" in result.stdout.decode("utf-8")
     assert "Found 1 duplicate jobs" in result.stdout.decode("utf-8")
     assert "Found 1 files with 'yml' extension" in result.stdout.decode("utf-8")
@@ -105,5 +105,6 @@ def test_text_output_shows_finding_context():
     assert outputs[0] == outputs[1]
     out = outputs[0]
     assert "base (defined in tests/zuul_data/jobs.yaml, tests/zuul_data/jobs2.yaml)" in out
-    assert "crazy-node (job 'foo' in tests/zuul_data/jobs.yaml)" in out
+    assert "ubuntu-jammy2 (job 'bar' in tests/zuul_data/jobs.yaml)" in out
+    assert "crazy-node" not in out
     assert "bar (job 'test-secret' in tests/zuul_data/jobs.yaml)" in out

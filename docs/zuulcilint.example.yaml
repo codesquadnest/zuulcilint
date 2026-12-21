@@ -31,6 +31,17 @@ rules:
   # not defined in the scanned files.
   check-inexistent-nodesets: warning
 
+  # Detect jobs whose secrets reference a secret
+  # that is not defined in the scanned files.
+  check-inexistent-secrets: warning
+
   # Detect jobs that declare the same
   # semaphore in both semaphore and run.
   check-duplicate-semaphore: error
+
+  # Opt-in: check defined secret names against a naming pattern.
+  # Use the mapping form to set your own pattern, e.g.
+  #   check-secret-naming:
+  #     level: warning
+  #     pattern: "[a-z][a-z0-9_]*"
+  check-secret-naming: disable
