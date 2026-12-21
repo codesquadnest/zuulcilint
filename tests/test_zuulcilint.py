@@ -90,3 +90,20 @@ def test_missing_path_fails():
     )
     assert result.returncode == 1
     assert "path does not exist: tests/does-not-exist" in result.stderr.decode("utf-8")
+
+
+def test_text_output_shows_finding_context():
+    """Cross-file findings name the referencing job and file, in a stable order."""
+    outputs = [
+        subprocess.run(
+            ["python3", "-m", "zuulcilint", "tests/zuul_data"],
+            capture_output=True,
+            check=False,
+        ).stdout.decode("utf-8")
+        for _ in range(2)
+    ]
+    assert outputs[0] == outputs[1]
+    out = outputs[0]
+    assert "base (defined in tests/zuul_data/jobs.yaml, tests/zuul_data/jobs2.yaml)" in out
+    assert "crazy-node (job 'foo' in tests/zuul_data/jobs.yaml)" in out
+    assert "bar (job 'test-secret' in tests/zuul_data/jobs.yaml)" in out

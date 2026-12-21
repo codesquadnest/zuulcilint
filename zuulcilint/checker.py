@@ -3,6 +3,101 @@
 from __future__ import annotations
 
 import pathlib
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator, Mapping
+
+
+@dataclass(frozen=True)
+class Reference:
+
+    """Where a finding comes from: the job and/or file involved (None when unknown)."""
+
+    job: str | None = None
+    file: str | None = None
+
+    def __str__(self) -> str:
+        """Render as "job 'x' in path", omitting the unknown parts."""
+        parts = []
+        if self.job is not None:
+            parts.append(f"job '{self.job}'")
+        if self.file is not None:
+            parts.append(f"in {self.file}")
+        return " ".join(parts)
+
+    def sort_key(self) -> tuple[str, str]:
+        """Return a key ordering references by file, then job (None first)."""
+        return (self.file or "", self.job or "")
+
+
+@dataclass(frozen=True)
+class Finding:
+
+    """A cross-file finding: the offending name plus where it is referenced.
+
+    ``str()`` gives ``name (job 'x' in path; ...)``, or just the name when no
+    reference is known.
+    """
+
+    name: str
+    references: tuple[Reference, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Deduplicate and sort the references so output is deterministic."""
+        refs = sorted(set(self.references), key=Reference.sort_key)
+        object.__setattr__(self, "references", tuple(refs))
+
+    def __str__(self) -> str:
+        """Render the name followed by its references, if any."""
+        refs = [str(ref) for ref in self.references if str(ref)]
+        return f"{self.name} ({'; '.join(refs)})" if refs else self.name
+
+    @property
+    def file(self) -> str | None:
+        """Return the first referencing file, or None."""
+        return self.references[0].file if self.references else None
+
+    @property
+    def job(self) -> str | None:
+        """Return the first referencing job, or None."""
+        return self.references[0].job if self.references else None
+
+    def sort_key(self) -> tuple:
+        """Return a key ordering findings by name, then by references."""
+        return (self.name, tuple(ref.sort_key() for ref in self.references))
+
+
+class DuplicateJobFinding(Finding):
+
+    """A job defined in several files; renders as ``name (defined in a, b)``."""
+
+    def __str__(self) -> str:
+        """Render the job name followed by the files defining it."""
+        files = [ref.file for ref in self.references if ref.file is not None]
+        return f"{self.name} (defined in {', '.join(files)})" if files else self.name
+
+
+def sort_findings(findings: Iterable[Finding]) -> list[Finding]:
+    """Return findings in a deterministic order (by name, then references)."""
+    return sorted(findings, key=Finding.sort_key)
+
+
+def _file_str(file: pathlib.Path | str | None) -> str | None:
+    return None if file is None else str(file)
+
+
+def _iter_jobs(
+    jobs_by_file: Mapping[pathlib.Path | str | None, list[dict | None]],
+) -> Iterator[tuple[str | None, str | None, dict]]:
+    """Yield (file, job name, job definition) for each well-formed job."""
+    for file, jobs in jobs_by_file.items():
+        for job in jobs or []:
+            if not isinstance(job, dict) or not isinstance(job.get("job"), dict):
+                continue
+            name = job["job"].get("name")
+            yield _file_str(file), name if isinstance(name, str) else None, job["job"]
 
 
 def check_job_playbook_paths(job: dict[str, dict | list[str | dict]]) -> list[str]:
@@ -41,9 +136,67 @@ def check_job_playbook_paths(job: dict[str, dict | list[str | dict]]) -> list[st
     return invalid_paths
 
 
+def find_invalid_playbook_paths(
+    jobs_by_file: Mapping[pathlib.Path | str | None, list[dict | None]],
+) -> list[Finding]:
+    """Find playbook paths that do not exist, with the job and file using them.
+
+    Each distinct (path, job, file) triple is reported once, so a path listed
+    twice by the same job (e.g. in ``pre-run`` and ``run``) is not repeated.
+
+    Args:
+    ----
+        jobs_by_file: Zuul jobs grouped by the file defining them.
+
+    Returns:
+    -------
+        A sorted list of findings, one per distinct (path, job, file).
+
+    """
+    findings = set()
+    for file, job, job_def in _iter_jobs(jobs_by_file):
+        for path in check_job_playbook_paths(job_def):
+            findings.add(Finding(path, (Reference(job, file),)))
+    return sort_findings(findings)
+
+
+def find_duplicated_jobs(
+    jobs: Mapping[pathlib.Path | str, list[dict | None]],
+) -> list[Finding]:
+    """Find jobs defined in more than one Zuul YAML file.
+
+    Args:
+    ----
+        jobs: Zuul jobs grouped by the file defining them.
+
+    Returns:
+    -------
+        A sorted list of findings, one per duplicated job name, whose
+        references are the files defining it (the job is the finding's name).
+
+    """
+    files_by_job: dict[str, list[str | None]] = {}
+
+    for file, joblist in jobs.items():
+        try:
+            sublist_set = {
+                job["job"]["name"] for job in joblist if isinstance(job["job"].get("name"), str)
+            }
+        except (KeyError, TypeError, AttributeError):
+            continue
+        for job in sublist_set:
+            files_by_job.setdefault(job, []).append(_file_str(file))
+
+    return sort_findings(
+        DuplicateJobFinding(job, tuple(Reference(job, file) for file in files))
+        for job, files in files_by_job.items()
+        if len(files) > 1
+    )
+
+
 def check_duplicated_jobs(
     jobs: dict[pathlib.Path, list[dict | None]],
-) -> set[dict[str, str] | None]:
+) -> set[str]:
     """Check that all jobs are unique in different Zuul YAML files.
 
     Args:
@@ -52,27 +205,10 @@ def check_duplicated_jobs(
 
     Returns:
     -------
-        A set of duplicated jobs.
+        A set of duplicated job names (see find_duplicated_jobs() for context).
 
     """
-    seen_items = set()
-    duplicated_items = set()
-    unique_items = set()
-
-    for joblist in jobs.values():
-        try:
-            sublist_set = {
-                job["job"]["name"] for job in joblist if isinstance(job["job"].get("name"), str)
-            }
-        except (KeyError, TypeError, AttributeError):
-            continue
-        for job in sublist_set:
-            if job in seen_items:
-                duplicated_items.add(job)
-            seen_items.add(job)
-        unique_items.update(sublist_set)
-
-    return duplicated_items
+    return {finding.name for finding in find_duplicated_jobs(jobs)}
 
 
 def _collect_known_nodeset_names(nodesets: list[dict]) -> set[str]:
@@ -105,6 +241,17 @@ def _job_nodesets(job: dict) -> list[dict] | None:
         return None
 
 
+def _missing_nodesets(job: dict, nodeset_list: set[str]) -> set[str]:
+    """Return the nodeset names a job references that aren't known nodesets."""
+    job_nodesets = _job_nodesets(job)
+    if job_nodesets is None:
+        return set()
+    missing: set[str] = set()
+    for nodeset in job_nodesets:
+        _record_inexistent_nodeset(nodeset, job_nodesets, nodeset_list, missing)
+    return missing
+
+
 def _record_inexistent_nodeset(
     nodeset: dict | str,
     job_nodesets: list[dict] | dict,
@@ -121,10 +268,47 @@ def _record_inexistent_nodeset(
             inexistent_nodesets.add(job_nodesets["name"])
 
 
+def _group_references(refs: Iterable[tuple[str, Reference]]) -> list[Finding]:
+    """Build one finding per name from (name, reference) pairs."""
+    grouped: dict[str, set[Reference]] = {}
+    for name, ref in refs:
+        grouped.setdefault(name, set()).add(ref)
+    return sort_findings(Finding(name, tuple(r)) for name, r in grouped.items())
+
+
+def find_inexistent_nodesets(
+    nodesets: list[dict],
+    jobs_by_file: Mapping[pathlib.Path | str | None, list[dict | None]],
+) -> list[Finding]:
+    """Find nodesets used by jobs that are not defined.
+
+    Args:
+    ----
+        nodesets: A list of nodesets.
+        jobs_by_file: Zuul jobs grouped by the file defining them.
+
+    Returns:
+    -------
+        A sorted list of findings, one per missing nodeset name, referencing
+        every job (and file) using it.
+
+    """
+    nodeset_list = _collect_known_nodeset_names(nodesets)
+    refs = []
+    for file, jobs in jobs_by_file.items():
+        for job in jobs or []:
+            if not isinstance(job, dict):
+                continue
+            name = job.get("job", {}).get("name") if isinstance(job.get("job"), dict) else None
+            ref = Reference(name if isinstance(name, str) else None, _file_str(file))
+            refs.extend((missing, ref) for missing in _missing_nodesets(job, nodeset_list))
+    return _group_references(refs)
+
+
 def check_inexistent_nodesets(
     nodesets: list[dict],
     jobs: list[dict | None],
-) -> list[dict[str, str]]:
+) -> set[str]:
     """Check that all used nodesets exist.
 
     Args:
@@ -134,20 +318,10 @@ def check_inexistent_nodesets(
 
     Returns:
     -------
-        A list of inexistent nodesets.
+        A set of inexistent nodeset names (see find_inexistent_nodesets()).
 
     """
-    nodeset_list = _collect_known_nodeset_names(nodesets)
-    inexistent_nodesets = set()
-
-    for job in jobs:
-        job_nodesets = _job_nodesets(job)
-        if job_nodesets is None:
-            continue
-        for nodeset in job_nodesets:
-            _record_inexistent_nodeset(nodeset, job_nodesets, nodeset_list, inexistent_nodesets)
-
-    return inexistent_nodesets
+    return {finding.name for finding in find_inexistent_nodesets(nodesets, {None: jobs})}
 
 
 def _job_secret_refs(job_secrets: str | dict | list | None) -> set[str]:
@@ -169,6 +343,35 @@ def _job_secret_refs(job_secrets: str | dict | list | None) -> set[str]:
     return refs
 
 
+def find_inexistent_secrets(
+    secrets: list[dict],
+    jobs_by_file: Mapping[pathlib.Path | str | None, list[dict | None]],
+) -> list[Finding]:
+    """Find secrets referenced by jobs that are not defined.
+
+    Args:
+    ----
+        secrets: A list of Zuul secrets.
+        jobs_by_file: Zuul jobs grouped by the file defining them.
+
+    Returns:
+    -------
+        A sorted list of findings, one per missing secret name, referencing
+        every job (and file) using it.
+
+    """
+    known = {
+        secret["secret"]["name"]
+        for secret in secrets
+        if isinstance(secret.get("secret"), dict) and "name" in secret["secret"]
+    }
+    return _group_references(
+        (name, Reference(job, file))
+        for file, job, job_def in _iter_jobs(jobs_by_file)
+        for name in _job_secret_refs(job_def.get("secrets")) - known
+    )
+
+
 def check_inexistent_secrets(
     secrets: list[dict],
     jobs: list[dict | None],
@@ -182,20 +385,11 @@ def check_inexistent_secrets(
 
     Returns:
     -------
-        A set of referenced secret names that are not defined.
+        A set of referenced secret names that are not defined
+        (see find_inexistent_secrets()).
 
     """
-    known = {
-        secret["secret"]["name"]
-        for secret in secrets
-        if isinstance(secret.get("secret"), dict) and "name" in secret["secret"]
-    }
-    inexistent_secrets = set()
-    for job in jobs:
-        if not isinstance(job, dict) or not isinstance(job.get("job"), dict):
-            continue
-        inexistent_secrets.update(_job_secret_refs(job["job"].get("secrets")) - known)
-    return inexistent_secrets
+    return {finding.name for finding in find_inexistent_secrets(secrets, {None: jobs})}
 
 
 _RUN_TYPES = ("pre-run", "run", "post-run", "cleanup-run")
@@ -216,33 +410,33 @@ def _semaphore_names(semaphores: str | dict | list | None) -> set[str]:
     return names
 
 
-def check_duplicate_semaphore(jobs: list[dict | None]) -> set[str]:
-    """Check for jobs and their playbooks sharing a semaphore with the same name.
+def find_duplicate_semaphores(
+    jobs_by_file: Mapping[pathlib.Path | str | None, list[dict | None]],
+) -> list[Finding]:
+    """Find semaphores used both by a job and by one of its playbooks.
 
     Playbooks are the entries of ``pre-run``, ``run``, ``post-run`` and
-    ``cleanup-run``.
+    ``cleanup-run``. Variants of a job (same name) are combined, as before.
 
     Args:
     ----
-        jobs: A list of Zuul jobs.
+        jobs_by_file: Zuul jobs grouped by the file defining them.
 
     Returns:
     -------
-        A set of duplicated semaphores.
+        A sorted list of findings, one per duplicated semaphore name,
+        referencing each job (and every file defining it) involved.
 
     """
     job_semaphores: dict[str, set[str]] = {}
     playbook_semaphores: dict[str, set[str]] = {}
+    job_files: dict[str, set[str | None]] = {}
 
-    for job in jobs:
-        if not isinstance(job, dict) or not isinstance(job.get("job"), dict):
+    for file, job_name, job_def in _iter_jobs(jobs_by_file):
+        if job_name is None:
             continue
 
-        job_def = job["job"]
-        job_name = job_def.get("name")
-        if not isinstance(job_name, str):
-            continue
-
+        job_files.setdefault(job_name, set()).add(file)
         # ``semaphore`` is the deprecated singular alias of ``semaphores``.
         names = job_semaphores.setdefault(job_name, set())
         names.update(_semaphore_names(job_def.get("semaphores")))
@@ -256,7 +450,24 @@ def check_duplicate_semaphore(jobs: list[dict | None]) -> set[str]:
                 if isinstance(run, dict):
                     playbooks.update(_semaphore_names(run.get("semaphores")))
 
-    duplicate_semaphores = set()
-    for job_name, names in job_semaphores.items():
-        duplicate_semaphores |= names & playbook_semaphores[job_name]
-    return duplicate_semaphores
+    return _group_references(
+        (semaphore, Reference(job_name, file))
+        for job_name, names in job_semaphores.items()
+        for semaphore in names & playbook_semaphores[job_name]
+        for file in job_files[job_name]
+    )
+
+
+def check_duplicate_semaphore(jobs: list[dict | None]) -> set[str]:
+    """Check for jobs and their playbooks sharing a semaphore with the same name.
+
+    Args:
+    ----
+        jobs: A list of Zuul jobs.
+
+    Returns:
+    -------
+        A set of duplicated semaphores (see find_duplicate_semaphores()).
+
+    """
+    return {finding.name for finding in find_duplicate_semaphores({None: jobs})}

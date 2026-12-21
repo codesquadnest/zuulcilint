@@ -8,6 +8,7 @@ import sys
 
 import yaml
 
+from zuulcilint.checker import Finding
 from zuulcilint.config import DEFAULT_RULES
 
 OUTPUT_FORMATS = ("text", "json", "yaml")
@@ -18,8 +19,31 @@ _RULE_FINDINGS = {
     "inexistent_nodesets": ("check-inexistent-nodesets", "inexistent nodeset"),
     "inexistent_secrets": ("check-inexistent-secrets", "inexistent secret"),
     "duplicate_semaphores": ("check-duplicate-semaphore", "duplicate semaphore"),
-    "playbook_paths": ("check-playbook-paths", None),
+    "playbook_paths": ("check-playbook-paths", "invalid playbook path"),
 }
+
+
+def _sort_key(item: Finding | str) -> tuple:
+    return item.sort_key() if isinstance(item, Finding) else (str(item), ())
+
+
+def _rule_entry(rule: str, prefix: str, item: Finding | str) -> dict:
+    """Build a report entry for a rule finding.
+
+    ``file`` and ``job`` are those of the first reference (references are
+    sorted by file, then job); ``references`` lists every job/file involved.
+    For duplicated jobs, the references are the files defining the job.
+    """
+    if not isinstance(item, Finding):
+        return {"file": None, "rule": rule, "message": f"{prefix}: {item}"}
+    entry: dict = {"file": item.file, "rule": rule, "message": f"{prefix}: {item.name}"}
+    if item.job is not None:
+        entry["job"] = item.job
+    if item.references:
+        entry["references"] = [
+            {"file": ref.file, "job": ref.job} for ref in item.references
+        ]
+    return entry
 
 
 def build_report(
@@ -59,8 +83,8 @@ def build_report(
         severity = rule_severities.get(rule, DEFAULT_RULES[rule])
         if severity == "disable":
             continue
-        for item in sorted(str(i) for i in results.get(key, [])):
-            entry = {"file": None, "rule": rule, "message": f"{prefix}: {item}" if prefix else item}
+        for item in sorted(results.get(key, []), key=_sort_key):
+            entry = _rule_entry(rule, prefix, item)
             if severity == "error":
                 findings.append({**entry, "severity": "error"})
             else:
