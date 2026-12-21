@@ -39,6 +39,7 @@ poetry run zuulcilint --help
 ``` text
 usage: zuulcilint [-h] [--version] [--check-playbook-paths] [--schema SCHEMA]
                   [--ignore-warnings] [--warnings-as-errors] [--config PATH]
+                  [--output-format {text,json,yaml}] [--output-file PATH]
                   file [file ...]
 
 positional arguments:
@@ -56,6 +57,11 @@ options:
   --warnings-as-errors  handle warnings as errors
   --config PATH         path to a zuulcilint config file (overrides
                         auto-discovered configs)
+  --output-format {text,json,yaml}
+                        report format: text (default, human-readable) or a
+                        machine-readable json/yaml report (inferred from
+                        --output-file's extension when omitted)
+  --output-file PATH    write the json/yaml report to PATH instead of stdout
 ```
 
 ### Usage examples
@@ -78,6 +84,12 @@ zuulcilint --ignore-warnings zuul.d/
 
 # Use an explicit configuration file
 zuulcilint --config .zuulcilint.yaml zuul.d/
+
+# Machine-readable report on stdout (human output goes to stderr)
+zuulcilint --output-format json zuul.d/ > report.json
+
+# Write a YAML report to a file (format inferred from the extension)
+zuulcilint --output-file report.yaml zuul.d/
 ```
 
 Using Poetry (from a clone of this repository):
@@ -92,6 +104,36 @@ poetry run zuulcilint --warnings-as-errors zuul.d/
 The exit code is non-zero when errors are found. See
 [docs/configuration.md](docs/configuration.md) for the optional configuration
 file (rule severities, include/exclude globs, ...).
+
+### Machine-readable output
+
+`--output-format json` or `--output-format yaml` emits a report meant for
+tools. Without `--output-file` the report is written to stdout and the usual
+human-readable output is moved to stderr; with `--output-file PATH` the report
+goes to `PATH` and the console output is unchanged. When `--output-format` is
+omitted, the format is inferred from the file extension (`.json`, `.yaml`,
+`.yml`). Exit codes are the same as for text output.
+
+``` json
+{
+  "passed": false,
+  "summary": {"errors": 1, "warnings": 1},
+  "findings": [
+    {"file": "zuul.d/jobs.yaml", "rule": "schema", "message": "'install-docker' is not of type 'object'", "path": [1, "job", "roles", 0], "severity": "error"},
+    {"file": null, "rule": "check-duplicated-jobs", "message": "duplicate job: base", "severity": "warning"}
+  ]
+}
+```
+
+Each finding has `file` (`null` for cross-file checks such as duplicate jobs),
+`rule` (`schema`, `file-extension` or a configurable rule name),
+`message` and `severity`; schema errors also carry the `path` inside the
+document. Severities follow the configuration file, `--warnings-as-errors`
+and `--ignore-warnings` exactly as the text output does.
+
+No report is written when the run aborts early (unparsable YAML, an invalid
+configuration file or a missing path): the process exits with status 1 and a
+message on stderr.
 
 ### Warnings
 
