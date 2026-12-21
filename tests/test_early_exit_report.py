@@ -195,3 +195,17 @@ def test_lint_missing_file_raises_abort(tmp_path, capsys):
     assert exc_info.value.findings[0]["rule"] == "path"
     assert exc_info.value.findings[0]["file"] == str(missing)
     assert "not found!" in capsys.readouterr().out
+
+
+def test_auto_discovered_bad_config_is_named_in_report(tmp_path, monkeypatch, capsys):
+    """An invalid auto-discovered .zuulcilint.yaml is reported with its path."""
+    (tmp_path / ".zuulcilint.yaml").write_text("version: 99\n", encoding="utf-8")
+    (tmp_path / "zuul.yaml").write_text("---\n- job:\n    name: j\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc_info:
+        main(["zuul.yaml", "--output-format", "json"])
+    assert exc_info.value.code == 1
+    report = json.loads(capsys.readouterr().out)
+    config_findings = [f for f in report["findings"] if f["rule"] == "config"]
+    assert config_findings
+    assert config_findings[0]["file"].endswith(".zuulcilint.yaml")

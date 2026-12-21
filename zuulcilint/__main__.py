@@ -19,7 +19,7 @@ from jsonschema import Draft201909Validator
 import zuulcilint.checker as zuul_checker
 import zuulcilint.report as zuul_report
 import zuulcilint.utils as zuul_utils
-from zuulcilint.config import DEFAULT_RULES, load_config
+from zuulcilint.config import DEFAULT_RULES, _resolve_config_path, load_config
 from zuulcilint.utils import MsgSeverity, ZuulObject
 
 # Register constructors for custom YAML tags
@@ -722,6 +722,12 @@ def _write_report(report: dict, args: argparse.Namespace, report_stream) -> None
         sys.exit(1)
 
 
+def _config_file_for_report(config_path: str | None) -> str | None:
+    """Return the config file in use (explicit or auto-discovered) for a report finding."""
+    path, _ = _resolve_config_path(config_path)
+    return str(path) if path is not None else None
+
+
 def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -> None:
     """Run the linter for parsed arguments; exits via print_results().
 
@@ -736,7 +742,7 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
         message = f"Config error: {exc}"
         zuul_utils.print_bold(message, MsgSeverity.ERROR)
         raise zuul_utils.LintAbortError(
-            [{"file": args.config, "rule": "config", "message": message}],
+            [{"file": _config_file_for_report(args.config), "rule": "config", "message": message}],
         ) from exc
 
     rule_severities: dict = config["rules"]

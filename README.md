@@ -139,7 +139,8 @@ Such a report has `"passed": false` and lists the errors found so far plus the
 one that stopped the run, at `error` severity: `yaml-syntax` (a file that cannot
 be parsed), `config` (an invalid or missing configuration file), `path` (a path
 given on the command line that does not exist) or `schema-file` (a missing or
-invalid `--schema` file). The exit status is 1 and the message is still printed
+invalid `--schema` file) or `schema` (a data file that is not a Zuul
+configuration). The exit status is 1 and the message is still printed
 on stderr.
 
 ### Warnings
