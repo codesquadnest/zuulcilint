@@ -198,6 +198,23 @@ def get_all_zuul_objects_by_type(
     return all_zuul_objects
 
 
+def _warning_count(findings: list, rule_severities: dict, rule: str) -> int:
+    """Return the number of findings if the rule is configured at warning severity, else 0."""
+    return len(findings) if rule_severities.get(rule) == "warning" else 0
+
+
+def _print_findings(
+    title: str, noun: str, findings: list, count: int, severity: MsgSeverity,
+) -> None:
+    """Print a warning section listing findings, if there are any to show."""
+    if not count:
+        return
+    zuul_utils.print_bold(f"{title} {severity.value}s:", severity)
+    zuul_utils.print_bold(f"Found {count} {noun}", None)
+    for finding in findings:
+        print(f"{finding}")
+
+
 def print_warnings(
     results: dict,
     rule_severities: dict,
@@ -229,6 +246,9 @@ def print_warnings(
         if rule_severities.get("check-inexistent-nodesets") == "warning"
         else 0
     )
+    n_secret = _warning_count(
+        results["inexistent_secrets"], rule_severities, "check-inexistent-secrets",
+    )
     n_duplicate_semaphores = (
         len(results["duplicate_semaphores"])
         if rule_severities.get("check-duplicate-semaphore") == "warning"
@@ -240,7 +260,14 @@ def print_warnings(
         else 0
     )
 
-    n_total = n_bad_yaml + n_duplicate_jobs + n_nodeset + n_duplicate_semaphores + n_playbook_paths
+    n_total = (
+        n_bad_yaml
+        + n_duplicate_jobs
+        + n_nodeset
+        + n_secret
+        + n_duplicate_semaphores
+        + n_playbook_paths
+    )
     if n_total == 0:
         return
 
@@ -269,6 +296,14 @@ def print_warnings(
         for nodeset in results["inexistent_nodesets"]:
             print(f"{nodeset}")
 
+    _print_findings(
+        "Inexistent secret",
+        "inexistent secrets",
+        results["inexistent_secrets"],
+        n_secret,
+        severity,
+    )
+
     if n_duplicate_semaphores:
         zuul_utils.print_bold(f"Duplicate semaphore {severity.value}s:", severity)
         zuul_utils.print_bold(f"Found {n_duplicate_semaphores} duplicate semaphores", None)
@@ -292,6 +327,7 @@ def _rule_counts(results: dict) -> dict[str, int]:
     return {
         "check-duplicated-jobs": len(results["duplicated_jobs"]),
         "check-inexistent-nodesets": len(results["inexistent_nodesets"]),
+        "check-inexistent-secrets": len(results["inexistent_secrets"]),
         "check-duplicate-semaphore": len(results["duplicate_semaphores"]),
         "check-playbook-paths": len(results["playbook_paths"]),
     }
@@ -315,6 +351,8 @@ def _build_extra_message(
         extra_msg += f"\nDuplicated jobs errors: {counts['check-duplicated-jobs']}"
     if severities["check-inexistent-nodesets"] == "warning" and counts["check-inexistent-nodesets"]:
         extra_msg += f"\nInexistent nodesets errors: {counts['check-inexistent-nodesets']}"
+    if severities["check-inexistent-secrets"] == "warning" and counts["check-inexistent-secrets"]:
+        extra_msg += f"\nInexistent secrets errors: {counts['check-inexistent-secrets']}"
     if severities["check-duplicate-semaphore"] == "warning" and counts["check-duplicate-semaphore"]:
         extra_msg += f"\nDuplicated semaphores errors: {counts['check-duplicate-semaphore']}"
     if severities["check-playbook-paths"] == "warning" and counts["check-playbook-paths"]:
@@ -344,6 +382,8 @@ def _build_error_message(
         n_promoted += counts["check-duplicated-jobs"]
     if severities["check-inexistent-nodesets"] == "error":
         n_promoted += counts["check-inexistent-nodesets"]
+    if severities["check-inexistent-secrets"] == "error":
+        n_promoted += counts["check-inexistent-secrets"]
     if n_promoted:
         err_msg += f"\nPromoted warning errors: {n_promoted}"
 
@@ -536,6 +576,26 @@ def _run_inexistent_nodesets_check(zuul_good_yaml: list[pathlib.Path], rule_seve
     return inexistent_nodesets
 
 
+def _run_inexistent_secrets_check(zuul_good_yaml: list[pathlib.Path], rule_severities: dict):
+    """Run the inexistent-secrets check, skipping it if disabled in config."""
+    if rule_severities.get("check-inexistent-secrets") == "disable":
+        return []
+
+    zuul_utils.print_bold("Checking for inexistent secrets", MsgSeverity.INFO)
+    inexistent_secrets = sorted(
+        zuul_checker.check_inexistent_secrets(
+            get_all_zuul_objects_by_type(zuul_good_yaml, ZuulObject.SECRET),
+            get_all_zuul_objects_by_type(zuul_good_yaml, ZuulObject.JOB),
+        ),
+    )
+    if inexistent_secrets:
+        for secret in inexistent_secrets:
+            print(f"{secret}")
+    else:
+        print("No inexistent secrets found")
+    return inexistent_secrets
+
+
 def _run_duplicate_semaphore_check(
     zuul_good_yaml: list[pathlib.Path],
     rule_severities: dict,
@@ -605,6 +665,7 @@ def main(argv: list[str] | None = None):
         "bad_yaml_files": zuul_bad_yaml,
         "duplicated_jobs": [],
         "inexistent_nodesets": [],
+        "inexistent_secrets": [],
         "duplicate_semaphores": [],
         "playbook_paths": [],
     }
@@ -622,6 +683,7 @@ def main(argv: list[str] | None = None):
         zuul_good_yaml,
         rule_severities,
     )
+    results["inexistent_secrets"] = _run_inexistent_secrets_check(zuul_good_yaml, rule_severities)
     results["duplicate_semaphores"] = _run_duplicate_semaphore_check(
         zuul_good_yaml,
         rule_severities,

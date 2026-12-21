@@ -316,6 +316,7 @@ def test_example_config_is_valid(tmp_path):
               check-playbook-paths: disable
               check-duplicated-jobs: warning
               check-inexistent-nodesets: warning
+              check-inexistent-secrets: warning
               check-duplicate-semaphore: error
         """),
     )
@@ -340,6 +341,7 @@ def test_example_config_produces_same_output_as_no_config(tmp_path, monkeypatch,
               check-playbook-paths: disable
               check-duplicated-jobs: warning
               check-inexistent-nodesets: warning
+              check-inexistent-secrets: warning
               check-duplicate-semaphore: error
         """),
     )
@@ -428,4 +430,30 @@ def test_cli_total_warnings_counts_yml_files(capsys):
     """The warnings total includes files skipped for their ``.yml`` extension."""
     with pytest.raises(SystemExit):
         main(["tests/zuul_data"])
-    assert "Total warnings: 7" in capsys.readouterr().out
+    assert "Total warnings: 9" in capsys.readouterr().out
+
+
+def test_inexistent_secrets_rule(tmp_path, monkeypatch, capsys):
+    """check-inexistent-secrets warns by default, fails when promoted, and can be disabled."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with pytest.raises(SystemExit) as exc_info:
+        main(["tests/zuul_data_secrets"])
+    assert exc_info.value.code == 0
+    out = capsys.readouterr().out
+    assert "Found 2 inexistent secrets" in out
+    assert "missing-dict-secret" in out
+
+    cfg = tmp_path / "error.yaml"
+    cfg.write_text("version: 1\nrules:\n  check-inexistent-secrets: error\n")
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--config", str(cfg), "tests/zuul_data_secrets"])
+    assert exc_info.value.code != 0
+    captured = capsys.readouterr()
+    assert "Promoted warning errors: 2" in captured.out + captured.err
+
+    cfg = tmp_path / "disable.yaml"
+    cfg.write_text("version: 1\nrules:\n  check-inexistent-secrets: disable\n")
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--config", str(cfg), "tests/zuul_data_secrets"])
+    assert exc_info.value.code == 0
+    assert "inexistent secrets" not in capsys.readouterr().out

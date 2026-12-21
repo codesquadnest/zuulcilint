@@ -23,6 +23,7 @@ VALID_RULES = frozenset(
         "check-playbook-paths",
         "check-duplicated-jobs",
         "check-inexistent-nodesets",
+        "check-inexistent-secrets",
         "check-duplicate-semaphore",
     },
 )
@@ -37,6 +38,7 @@ DEFAULT_RULES: dict[str, str] = {
     "check-playbook-paths": "disable",
     "check-duplicated-jobs": "warning",
     "check-inexistent-nodesets": "warning",
+    "check-inexistent-secrets": "warning",
     "check-duplicate-semaphore": "error",
 }
 

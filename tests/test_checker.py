@@ -271,3 +271,34 @@ def test_check_inexistent_nodesets_nodeset_without_name():
     nodesets = [{"nodeset": {"nodes": [{"name": "n1", "label": "l"}]}}]
     jobs = [{"job": {"name": "j", "nodeset": "missing"}}]
     assert zuulcilint_checker.check_inexistent_nodesets(nodesets, jobs) == {"missing"}
+
+
+def test_check_inexistent_secrets_fixture():
+    """Only secrets referenced by jobs but not defined are reported."""
+    path = pathlib.Path("tests/zuul_data_secrets/zuul.yaml")
+    secrets = zuulcilint_utils.get_zuul_object_from_yaml(ZuulObject.SECRET, path)
+    jobs = zuulcilint_utils.get_zuul_object_from_yaml(ZuulObject.JOB, path)
+    assert zuulcilint_checker.check_inexistent_secrets(secrets, jobs) == {
+        "missing_string_secret",
+        "missing-dict-secret",
+    }
+
+
+def test_check_inexistent_secrets_uses_secret_key_not_variable_name():
+    """For dict entries the 'secret' key is the reference; 'name' is just the variable."""
+    secrets = [{"secret": {"name": "real-secret", "data": {}}}]
+    jobs = [
+        {"job": {"name": "j", "secrets": [{"name": "unrelated_var", "secret": "real-secret"}]}},
+    ]
+    assert zuulcilint_checker.check_inexistent_secrets(secrets, jobs) == set()
+
+
+def test_check_inexistent_secrets_no_secrets_defined():
+    """Every referenced secret is reported when none are defined; malformed entries are skipped."""
+    jobs = [
+        {"job": {"name": "j1", "secrets": "foo"}},
+        {"job": {"name": "j2", "secrets": [{"name": "no_secret_key"}, 42]}},
+        {"job": {"name": "j3"}},
+        None,
+    ]
+    assert zuulcilint_checker.check_inexistent_secrets([], jobs) == {"foo"}
