@@ -103,6 +103,18 @@ def _load_and_validate(path: pathlib.Path) -> dict:
     if has_wrapper:
         raw = raw["zuulcilint"] or {}
 
+    # Name the offending rule instead of the schema's generic "not valid under any
+    # of the given schemas" message when an option is put on a rule that lacks it.
+    rules = raw.get("rules")
+    if isinstance(rules, dict):
+        for rule, value in rules.items():
+            if isinstance(value, dict) and "pattern" in value and rule != "check-secret-naming":
+                msg = (
+                    f"{path}: invalid config — rule '{rule}' does not accept a 'pattern' "
+                    "option (only 'check-secret-naming' does)"
+                )
+                raise ValueError(msg)
+
     # Validate structure and types against the JSON schema.
     validator = Draft201909Validator(_CONFIG_SCHEMA)
     schema_errors = sorted(validator.iter_errors(raw), key=lambda e: list(e.path))

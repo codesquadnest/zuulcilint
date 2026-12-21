@@ -386,3 +386,20 @@ def test_finding_without_references_is_just_the_name():
     assert finding.job is None
     assert str(zuulcilint_checker.Reference(job="j")) == "job 'j'"
     assert str(zuulcilint_checker.DuplicateJobFinding("dup")) == "dup"
+
+
+def test_finding_text_escapes_control_characters():
+    """A name with a newline stays on one line in text output; the raw value is kept."""
+    finding = zuulcilint_checker.Finding(
+        "bad\nname",
+        (zuulcilint_checker.Reference("job\tx", "dir/a\nb.yaml"),),
+    )
+    text = str(finding)
+    assert "\n" not in text
+    assert text == "bad\\nname (job 'job\\tx' in dir/a\\nb.yaml)"
+    assert finding.name == "bad\nname"
+
+
+def test_finding_text_keeps_non_ascii():
+    """Printable non-ASCII characters are not escaped."""
+    assert str(zuulcilint_checker.Finding("nödeset-ü")) == "nödeset-ü"

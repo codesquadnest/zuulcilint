@@ -11,6 +11,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
 
 
+def _printable(text: str) -> str:
+    """Escape control characters (e.g. newlines) so a name stays on one output line."""
+    return "".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode() for ch in text)
+
+
 @dataclass(frozen=True)
 class Reference:
 
@@ -23,9 +28,9 @@ class Reference:
         """Render as "job 'x' in path", omitting the unknown parts."""
         parts = []
         if self.job is not None:
-            parts.append(f"job '{self.job}'")
+            parts.append(f"job '{_printable(self.job)}'")
         if self.file is not None:
-            parts.append(f"in {self.file}")
+            parts.append(f"in {_printable(self.file)}")
         return " ".join(parts)
 
     def sort_key(self) -> tuple[str, str]:
@@ -53,7 +58,8 @@ class Finding:
     def __str__(self) -> str:
         """Render the name followed by its references, if any."""
         refs = [str(ref) for ref in self.references if str(ref)]
-        return f"{self.name} ({'; '.join(refs)})" if refs else self.name
+        name = _printable(self.name)
+        return f"{name} ({'; '.join(refs)})" if refs else name
 
     @property
     def file(self) -> str | None:
@@ -76,8 +82,9 @@ class DuplicateJobFinding(Finding):
 
     def __str__(self) -> str:
         """Render the job name followed by the files defining it."""
-        files = [ref.file for ref in self.references if ref.file is not None]
-        return f"{self.name} (defined in {', '.join(files)})" if files else self.name
+        files = [_printable(ref.file) for ref in self.references if ref.file is not None]
+        name = _printable(self.name)
+        return f"{name} (defined in {', '.join(files)})" if files else name
 
 
 def sort_findings(findings: Iterable[Finding]) -> list[Finding]:
