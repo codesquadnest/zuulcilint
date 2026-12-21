@@ -101,13 +101,14 @@ run, or tune them per rule in the [configuration file](docs/configuration.md).
 
 | Warning | Rule | Rationale |
 |---------|------|-----------|
-| File extension | n/a | Zuul files should use the `.yaml` extension. A `.yml` file is reported so the repository stays consistent, and so tooling and Zuul's `zuul.d/` conventions that expect `.yaml` pick it up. |
+| File extension | n/a | Zuul files should use the `.yaml` extension. A `.yml` file is reported and **skipped entirely**: it is not validated against the schema and no rule checks run on it. |
 | Duplicate job | `check-duplicated-jobs` | The same job name is defined in more than one scanned file. Zuul merges job variants by name, so an accidental duplicate can silently change job behavior depending on file order. |
-| Inexistent nodeset | `check-inexistent-nodesets` | A job references a nodeset (or node) that is not defined in the scanned files. The job would fail at runtime with a configuration error. It may be a false positive if the nodeset is defined in another repository or in the Zuul tenant config. |
-| Invalid playbook path | `check-playbook-paths` | A `pre-run`, `run`, `post-run` or `cleanup-run` playbook does not exist on disk. Opt-in via `--check-playbook-paths` or the config file. Paths are resolved relative to the current directory. |
+| Inexistent nodeset | `check-inexistent-nodesets` | A job references a nodeset (or node) that is not defined in the scanned files. Zuul rejects the configuration when it loads it. Node names also count as known nodesets, so the check is deliberately lenient. It may be a false positive if the nodeset is defined in another repository or in the Zuul tenant config. |
+| Invalid playbook path | `check-playbook-paths` | A `pre-run`, `run`, `post-run` or `cleanup-run` playbook does not exist on disk. Opt-in: `--check-playbook-paths` enables it and reports missing paths as **errors** (unless the config file sets `warning`); the default is `disable`. Paths are resolved relative to the current directory. |
 
 The `check-duplicate-semaphore` rule (a job declaring the same semaphore both
-at job level and in a `run` entry) is reported as an **error** by default, since
+at job level and in any playbook entry: `pre-run`, `run`, `post-run` or
+`cleanup-run`, in string or dict form) is reported as an **error** by default, since
 the semaphore would be acquired twice and can deadlock the job.
 
 ## Validate with pre-commit
@@ -132,7 +133,7 @@ validation by adding the following to `.vscode/settings.json`:
 
 ``` json
 "yaml.schemas": {
-  "https://raw.githubusercontent.com/codesquadnest/zuulcilint/master/zuulcilint/zuul-schema.json": [
+  "https://raw.githubusercontent.com/codesquadnest/zuulcilint/main/zuulcilint/zuul-schema.json": [
       "*zuul-extra.d/***/*.yaml",
       "*zuul.d/**/*.yaml",
       "*zuul.d/**/**/*.yaml",
