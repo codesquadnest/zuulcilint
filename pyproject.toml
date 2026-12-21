@@ -16,7 +16,7 @@ zuulcilint = "zuulcilint.__main__:main"
 
 [tool.poetry.dependencies]
 jsonschema = "^4.25.0"
-python = ">3.9.1, <4.0"
+python = ">=3.10, <4.0"
 PyYAML = "6.0.3"
 six = "^1.17.0"
 
@@ -34,7 +34,7 @@ build-backend = "poetry.core.masonry.api"
 # Configurations for black
 [tool.black]
 line-length = 100
-target-version = ["py39"]
+target-version = ["py310"]
 include = '\.pyi?$'
 exclude = '''
 /(
@@ -93,7 +93,7 @@ builtins-ignorelist = ["id"]
 [tool.tox]
 legacy_tox_ini = """
     [tox]
-    envlist = py{39,310,311,312,313}, lint, pre-commit
+    envlist = py{310,311,312,313}, lint, pre-commit
     skipsdist = True
     skip_missing_interpreters = True
 

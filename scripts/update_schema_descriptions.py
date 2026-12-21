@@ -442,7 +442,7 @@ def apply_updates(text: str, updates: list[Update]) -> str:
     if len(spans) != len(nodes):
         msg = f"found {len(spans)} description spans but {len(nodes)} description values"
         raise UpdateError(msg)
-    for span, node in zip(spans, nodes):  # noqa: B905  # lengths checked above, py39 has no strict
+    for span, node in zip(spans, nodes, strict=True):
         if json.loads(span.group(1)) != node[1]:
             msg = f"description span at offset {span.start(1)} does not match the parsed value"
             raise UpdateError(msg)
