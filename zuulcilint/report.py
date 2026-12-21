@@ -84,7 +84,9 @@ def render_report(report: dict, output_format: str) -> str:
     if output_format == "json":
         return json.dumps(report, indent=2) + "\n"
     if output_format == "yaml":
-        return yaml.safe_dump(report, sort_keys=False, default_flow_style=False)
+        return yaml.safe_dump(
+            report, sort_keys=False, default_flow_style=False, allow_unicode=True
+        )
     msg = f"unsupported output format: {output_format}"
     raise ValueError(msg)
 

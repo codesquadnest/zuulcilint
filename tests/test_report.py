@@ -142,3 +142,9 @@ def test_render_report_yaml_is_safe_and_roundtrips():
     assert yaml.safe_load(rendered) == report
     with pytest.raises(ValueError, match="unsupported"):
         render_report(report, "text")
+
+
+def test_yaml_keeps_non_ascii_characters():
+    """YAML output is readable, not escaped (e.g. nodeset names with umlauts)."""
+    out = render_report({"findings": [{"message": "nödeset-ü"}]}, "yaml")
+    assert "nödeset-ü" in out

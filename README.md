@@ -126,10 +126,14 @@ omitted, the format is inferred from the file extension (`.json`, `.yaml`,
 ```
 
 Each finding has `file` (`null` for cross-file checks such as duplicate jobs),
-`rule` (`schema`, `yaml-syntax`, `file-extension` or a configurable rule name),
+`rule` (`schema`, `file-extension` or a configurable rule name),
 `message` and `severity`; schema errors also carry the `path` inside the
 document. Severities follow the configuration file, `--warnings-as-errors`
 and `--ignore-warnings` exactly as the text output does.
+
+No report is written when the run aborts early (unparsable YAML, an invalid
+configuration file or a missing path): the process exits with status 1 and a
+message on stderr.
 
 ### Warnings
 
