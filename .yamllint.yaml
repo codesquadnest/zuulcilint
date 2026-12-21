@@ -1,0 +1,12 @@
+---
+# Project-specific yamllint config, so local pre-commit runs match CI and
+# never fall back to a user's global configuration.
+extends: default
+
+rules:
+  line-length:
+    max: 120
+    level: warning
+  document-start: enable
+  truthy:
+    check-keys: false
