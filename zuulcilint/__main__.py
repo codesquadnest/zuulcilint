@@ -6,6 +6,7 @@ A linter for Zuul configuration files.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fnmatch
 import importlib.metadata
 import pathlib
@@ -16,6 +17,7 @@ import yaml
 from jsonschema import Draft201909Validator
 
 import zuulcilint.checker as zuul_checker
+import zuulcilint.report as zuul_report
 import zuulcilint.utils as zuul_utils
 from zuulcilint.config import DEFAULT_RULES, load_config
 from zuulcilint.utils import MsgSeverity, ZuulObject
@@ -34,13 +36,14 @@ yaml.SafeLoader.add_constructor(
     zuul_utils.override_control_tags_constructor,
 )
 
-def lint(file_path: str, schema: dict) -> int:
+def lint(file_path: str, schema: dict, findings: list | None = None) -> int:
     """Validate a YAML file against a JSON schema.
 
     Args:
     ----
         file_path: A string representing the path to the YAML file to validate.
         schema: A JSON schema to validate against.
+        findings: Optional list to which a dict per error is appended.
 
     Returns:
     -------
@@ -63,9 +66,20 @@ def lint(file_path: str, schema: dict) -> int:
                     print(f"Path: {list(e.path)}")
                     print(f"Schema Path: {list(e.schema_path)}\n")
                     errors += 1
+                    if findings is not None:
+                        findings.append({
+                            "file": str(file_path),
+                            "rule": "schema",
+                            "message": e.message,
+                            "path": list(e.path),
+                        })
             except yaml.YAMLError as e:
                 print(f"YAML Parse Error: {e}")
                 errors += 1
+                if findings is not None:
+                    findings.append(
+                        {"file": str(file_path), "rule": "yaml-syntax", "message": str(e)},
+                    )
     except FileNotFoundError as e:
         print(f"{e.filename} not found!\nExiting")
         sys.exit(1)
@@ -73,36 +87,46 @@ def lint(file_path: str, schema: dict) -> int:
     return errors
 
 
-def lint_single_yaml_file(file_path: pathlib.Path, schema: dict) -> int:
+def lint_single_yaml_file(
+    file_path: pathlib.Path,
+    schema: dict,
+    findings: list | None = None,
+) -> int:
     """Lint a single Zuul YAML file.
 
     Args:
     ----
         file_path: A string representing the path to the YAML file to validate.
         schema: A JSON schema to validate against.
+        findings: Optional list to which a dict per error is appended.
 
     Returns:
     -------
         The number of validation errors encountered.
 
     """
-    return lint(file_path, schema=schema)
+    return lint(file_path, schema=schema, findings=findings)
 
 
-def lint_all_yaml_files(file_paths: list[pathlib.Path], schema: dict) -> int:
+def lint_all_yaml_files(
+    file_paths: list[pathlib.Path],
+    schema: dict,
+    findings: list | None = None,
+) -> int:
     """Lint all Zuul YAML files.
 
     Args:
     ----
         file_paths: A list of strings representing the paths to the YAML files to validate.
         schema: A JSON schema to validate against.
+        findings: Optional list to which a dict per error is appended.
 
     Returns:
     -------
         The number of validation errors encountered.
 
     """
-    return sum(lint_single_yaml_file(file_path, schema) for file_path in file_paths)
+    return sum(lint_single_yaml_file(file_path, schema, findings) for file_path in file_paths)
 
 
 def lint_playbook_paths(zuul_yaml_files: list[pathlib.Path]) -> list[str]:
@@ -479,7 +503,34 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="PATH",
     )
+    parser.add_argument(
+        "--output-format",
+        choices=zuul_report.OUTPUT_FORMATS,
+        default=None,
+        help="report format: text (default, human-readable) or a machine-readable "
+        "json/yaml report (inferred from --output-file's extension when omitted)",
+    )
+    parser.add_argument(
+        "--output-file",
+        default=None,
+        metavar="PATH",
+        help="write the json/yaml report to PATH instead of stdout",
+    )
     return parser
+
+
+def _resolve_output_format(parser: argparse.ArgumentParser, args: argparse.Namespace) -> str:
+    """Return the effective output format, inferring it from --output-file if needed."""
+    fmt = args.output_format
+    if fmt is None and args.output_file:
+        suffix = pathlib.Path(args.output_file).suffix.lower()
+        fmt = {".json": "json", ".yaml": "yaml", ".yml": "yaml"}.get(suffix)
+        if fmt is None:
+            parser.error("cannot infer report format from --output-file; pass --output-format")
+    fmt = fmt or "text"
+    if fmt == "text" and args.output_file:
+        parser.error("--output-file requires --output-format json or yaml")
+    return fmt
 
 
 def _warn_excluded_explicit_files(files: list[str], exclude_pats: list[str]) -> None:
@@ -628,8 +679,22 @@ def main(argv: list[str] | None = None):
         None.
 
     """
-    args = _build_arg_parser().parse_args(argv)
+    parser = _build_arg_parser()
+    args = parser.parse_args(argv)
+    args.output_format = _resolve_output_format(parser, args)
 
+    # A json/yaml report on stdout must not be mixed with the human-readable
+    # progress output, which then goes to stderr instead.
+    report_stream = sys.stdout
+    human_stream = sys.stdout
+    if args.output_format != "text" and not args.output_file:
+        human_stream = sys.stderr
+    with contextlib.redirect_stdout(human_stream):
+        _run(args, report_stream)
+
+
+def _run(args: argparse.Namespace, report_stream) -> None:
+    """Run the linter for parsed arguments; exits via print_results()."""
     try:
         config = load_config(args.config)
     except (FileNotFoundError, TypeError, ValueError) as exc:
@@ -671,7 +736,8 @@ def main(argv: list[str] | None = None):
     }
 
     # Lint all Zuul YAML files
-    results["yaml_schema_errors"] = lint_all_yaml_files(zuul_good_yaml, schema)
+    schema_findings: list[dict] = []
+    results["yaml_schema_errors"] = lint_all_yaml_files(zuul_good_yaml, schema, schema_findings)
 
     results["playbook_paths"], rule_severities = _run_playbook_check(
         zuul_good_yaml,
@@ -688,6 +754,20 @@ def main(argv: list[str] | None = None):
         zuul_good_yaml,
         rule_severities,
     )
+
+    if args.output_format != "text":
+        report = zuul_report.build_report(
+            results,
+            schema_findings,
+            rule_severities,
+            warnings_as_errors=effective_wae,
+            ignore_warnings=args.ignore_warnings,
+        )
+        try:
+            zuul_report.write_report(report, args.output_format, args.output_file, report_stream)
+        except OSError as exc:
+            zuul_utils.print_bold(f"Cannot write report: {exc}", MsgSeverity.ERROR)
+            sys.exit(1)
 
     print_results(
         results,
