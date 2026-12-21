@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from zuulcilint.__main__ import main
+from zuulcilint.checker import Finding, Reference
 from zuulcilint.report import build_report, render_report
 
 VALID = "tests/zuul_data"
@@ -161,3 +162,44 @@ def test_report_includes_inexistent_secrets(capsys):
     rules = [f["rule"] for f in report["findings"]]
     assert rules.count("check-inexistent-secrets") == EXPECTED_MISSING_SECRETS
     assert report["summary"]["warnings"] == EXPECTED_MISSING_SECRETS
+
+
+def test_build_report_rule_findings_have_file_and_job():
+    """Structured findings fill file, job and references; strings keep file null."""
+    finding = Finding(
+        "ns",
+        (Reference("j2", "b.yaml"), Reference("j1", "a.yaml")),
+    )
+    report = build_report(
+        _results(inexistent_nodesets=[finding], duplicated_jobs=["legacy"]),
+        [],
+        {},
+        warnings_as_errors=False,
+        ignore_warnings=False,
+    )
+    by_rule = {f["rule"]: f for f in report["findings"]}
+    assert by_rule["check-inexistent-nodesets"] == {
+        "file": "a.yaml",
+        "rule": "check-inexistent-nodesets",
+        "message": "inexistent nodeset: ns",
+        "job": "j1",
+        "references": [{"file": "a.yaml", "job": "j1"}, {"file": "b.yaml", "job": "j2"}],
+        "severity": "warning",
+    }
+    assert by_rule["check-duplicated-jobs"]["file"] is None
+    assert "job" not in by_rule["check-duplicated-jobs"]
+
+
+def test_json_report_cross_file_findings_name_file_and_job(capsys):
+    """Cross-file findings in the CLI report point at the referencing file and job."""
+    assert _run(["--output-format", "json", VALID]) == 0
+    report = json.loads(capsys.readouterr().out)
+    cross_file = [f for f in report["findings"] if f["rule"].startswith("check-")]
+    assert cross_file
+    assert all(f["file"] for f in cross_file)
+    dup = next(f for f in cross_file if f["rule"] == "check-duplicated-jobs")
+    assert dup["job"] == "base"
+    assert [r["file"] for r in dup["references"]] == [
+        "tests/zuul_data/jobs.yaml",
+        "tests/zuul_data/jobs2.yaml",
+    ]

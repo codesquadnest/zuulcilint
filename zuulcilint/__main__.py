@@ -132,7 +132,7 @@ def lint_all_yaml_files(
     return sum(lint_single_yaml_file(file_path, schema, findings) for file_path in file_paths)
 
 
-def lint_playbook_paths(zuul_yaml_files: list[pathlib.Path]) -> list[str]:
+def lint_playbook_paths(zuul_yaml_files: list[pathlib.Path]) -> list[zuul_checker.Finding]:
     """Lint playbook paths in all Zuul YAML files.
 
     Args:
@@ -141,17 +141,18 @@ def lint_playbook_paths(zuul_yaml_files: list[pathlib.Path]) -> list[str]:
 
     Returns:
     -------
-        A list of invalid playbook paths.
+        A sorted list of findings, one per distinct invalid (path, job, file).
 
     """
-    invalid_paths = []
-    for file_path in zuul_yaml_files:
-        jobs = zuul_utils.get_zuul_object_from_yaml(ZuulObject.JOB, file_path)
-        for job in jobs:
-            invalid_paths.extend(
-                zuul_checker.check_job_playbook_paths(job.get(ZuulObject.JOB.value, {})),
-            )
-    return invalid_paths
+    return zuul_checker.find_invalid_playbook_paths(_jobs_by_file(zuul_yaml_files))
+
+
+def _jobs_by_file(zuul_yaml_files: list[pathlib.Path]) -> dict[pathlib.Path, list[dict]]:
+    """Return the Zuul jobs of each file, keyed by file."""
+    return {
+        file_path: get_all_zuul_objects_by_type([file_path], ZuulObject.JOB)
+        for file_path in zuul_yaml_files
+    }
 
 
 def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
@@ -247,6 +248,14 @@ def _print_findings(
         return
     zuul_utils.print_bold(f"{title} {severity.value}s:", severity)
     zuul_utils.print_bold(f"Found {count} {noun}", None)
+    for finding in findings:
+        print(f"{finding}")
+
+
+def _print_check_findings(findings: list, none_message: str) -> None:
+    """Print a check's findings (one per line), or none_message if there are none."""
+    if not findings:
+        print(none_message)
     for finding in findings:
         print(f"{finding}")
 
@@ -350,7 +359,7 @@ def print_warnings(
         zuul_utils.print_bold(f"Invalid playbook path {severity.value}s:", severity)
         zuul_utils.print_bold(f"Found {n_playbook_paths} invalid playbook paths", None)
         for entry in results["playbook_paths"]:
-            print(f"{entry}")
+            print(f"invalid playbook path: {entry}")
 
 
 def _resolve_rule_severities(rule_severities: dict) -> dict[str, str]:
@@ -571,7 +580,7 @@ def _run_playbook_check(
     *,
     check_playbook_paths: bool,
     rule_severities: dict,
-) -> tuple[list[str], dict]:
+) -> tuple[list[zuul_checker.Finding], dict]:
     """Run the playbook-path check if enabled.
 
     Runs if the CLI flag is given OR if config explicitly enables it (non-disable
@@ -597,9 +606,9 @@ def _run_playbook_check(
         return [], rule_severities
 
     zuul_utils.print_bold("Invalid playbook paths:", MsgSeverity.ERROR)
-    for path in invalid_playbook_paths:
-        print(f"{path}")
-    return [f"invalid playbook path: {p}" for p in invalid_playbook_paths], rule_severities
+    for finding in invalid_playbook_paths:
+        print(f"{finding}")
+    return invalid_playbook_paths, rule_severities
 
 
 def _run_duplicated_jobs_check(zuul_good_yaml: list[pathlib.Path], rule_severities: dict):
@@ -608,16 +617,8 @@ def _run_duplicated_jobs_check(zuul_good_yaml: list[pathlib.Path], rule_severiti
         return []
 
     zuul_utils.print_bold("Checking for duplicate jobs", MsgSeverity.INFO)
-    jobs_dict = {}
-    for yaml_file in zuul_good_yaml:
-        jobs_dict[yaml_file] = get_all_zuul_objects_by_type([yaml_file], ZuulObject.JOB)
-
-    duplicated_jobs = zuul_checker.check_duplicated_jobs(jobs_dict)
-    if duplicated_jobs:
-        for job in duplicated_jobs:
-            print(f"{job}")
-    else:
-        print("No duplicate jobs found")
+    duplicated_jobs = zuul_checker.find_duplicated_jobs(_jobs_by_file(zuul_good_yaml))
+    _print_check_findings(duplicated_jobs, "No duplicate jobs found")
     return duplicated_jobs
 
 
@@ -627,15 +628,11 @@ def _run_inexistent_nodesets_check(zuul_good_yaml: list[pathlib.Path], rule_seve
         return []
 
     zuul_utils.print_bold("Checking for inexistent nodesets", MsgSeverity.INFO)
-    inexistent_nodesets = zuul_checker.check_inexistent_nodesets(
+    inexistent_nodesets = zuul_checker.find_inexistent_nodesets(
         get_all_zuul_objects_by_type(zuul_good_yaml, ZuulObject.NODESET),
-        get_all_zuul_objects_by_type(zuul_good_yaml, ZuulObject.JOB),
+        _jobs_by_file(zuul_good_yaml),
     )
-    if inexistent_nodesets:
-        for nodeset in inexistent_nodesets:
-            print(f"{nodeset}")
-    else:
-        print("No inexistent nodesets found")
+    _print_check_findings(inexistent_nodesets, "No inexistent nodesets found")
     return inexistent_nodesets
 
 
@@ -645,17 +642,11 @@ def _run_inexistent_secrets_check(zuul_good_yaml: list[pathlib.Path], rule_sever
         return []
 
     zuul_utils.print_bold("Checking for inexistent secrets", MsgSeverity.INFO)
-    inexistent_secrets = sorted(
-        zuul_checker.check_inexistent_secrets(
-            get_all_zuul_objects_by_type(zuul_good_yaml, ZuulObject.SECRET),
-            get_all_zuul_objects_by_type(zuul_good_yaml, ZuulObject.JOB),
-        ),
+    inexistent_secrets = zuul_checker.find_inexistent_secrets(
+        get_all_zuul_objects_by_type(zuul_good_yaml, ZuulObject.SECRET),
+        _jobs_by_file(zuul_good_yaml),
     )
-    if inexistent_secrets:
-        for secret in inexistent_secrets:
-            print(f"{secret}")
-    else:
-        print("No inexistent secrets found")
+    _print_check_findings(inexistent_secrets, "No inexistent secrets found")
     return inexistent_secrets
 
 
@@ -668,15 +659,9 @@ def _run_duplicate_semaphore_check(
         return []
 
     zuul_utils.print_bold("Checking for duplicate semaphore", MsgSeverity.INFO)
-    duplicate_semaphore = zuul_checker.check_duplicate_semaphore(
-        get_all_zuul_objects_by_type(zuul_good_yaml, ZuulObject.JOB),
-    )
-    if duplicate_semaphore:
-        for semaphore in duplicate_semaphore:
-            print(f"{semaphore}")
-    else:
-        print("No duplicate semaphore found")
-    return list(duplicate_semaphore)
+    duplicate_semaphore = zuul_checker.find_duplicate_semaphores(_jobs_by_file(zuul_good_yaml))
+    _print_check_findings(duplicate_semaphore, "No duplicate semaphore found")
+    return duplicate_semaphore
 
 
 def main(argv: list[str] | None = None):

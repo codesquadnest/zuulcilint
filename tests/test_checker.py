@@ -302,3 +302,87 @@ def test_check_inexistent_secrets_no_secrets_defined():
         None,
     ]
     assert zuulcilint_checker.check_inexistent_secrets([], jobs) == {"foo"}
+
+
+def test_find_duplicated_jobs_lists_defining_files():
+    """Duplicated jobs carry every file defining them, sorted."""
+    jobs = {
+        pathlib.Path("b.yaml"): [{"job": {"name": "dup"}}, {"job": {"name": "only-b"}}],
+        pathlib.Path("a.yaml"): [{"job": {"name": "dup"}}],
+    }
+    [finding] = zuulcilint_checker.find_duplicated_jobs(jobs)
+    assert finding.name == "dup"
+    assert finding.file == "a.yaml"
+    assert finding.job == "dup"
+    assert [ref.file for ref in finding.references] == ["a.yaml", "b.yaml"]
+    assert str(finding) == "dup (defined in a.yaml, b.yaml)"
+
+
+def test_find_inexistent_nodesets_references_jobs_and_files():
+    """A missing nodeset is reported once, with each job and file using it."""
+    jobs = {
+        "z.yaml": [{"job": {"name": "j2", "nodeset": "missing"}}],
+        "a.yaml": [
+            {"job": {"name": "j1", "nodeset": "missing"}},
+            {"job": {"name": "j3", "nodeset": "known"}},
+        ],
+    }
+    nodesets = [{"nodeset": {"name": "known"}}]
+    findings = zuulcilint_checker.find_inexistent_nodesets(nodesets, jobs)
+    assert [str(f) for f in findings] == [
+        "missing (job 'j1' in a.yaml; job 'j2' in z.yaml)",
+    ]
+    assert (findings[0].file, findings[0].job) == ("a.yaml", "j1")
+
+
+def test_find_inexistent_secrets_references_jobs_and_files():
+    """Missing secrets are sorted by name and name the referencing job and file."""
+    secrets = ["zeta", {"name": "v", "secret": "alpha"}]
+    jobs = {"jobs.yaml": [{"job": {"name": "j", "secrets": secrets}}]}
+    findings = zuulcilint_checker.find_inexistent_secrets([], jobs)
+    assert [str(f) for f in findings] == [
+        "alpha (job 'j' in jobs.yaml)",
+        "zeta (job 'j' in jobs.yaml)",
+    ]
+
+
+def test_find_duplicate_semaphores_references_job_and_file():
+    """A duplicate semaphore names the job and the file defining it."""
+    jobs = {
+        "jobs.yaml": [
+            {
+                "job": {
+                    "name": "j",
+                    "semaphores": "s1",
+                    "run": {"name": "r.yaml", "semaphores": "s1"},
+                },
+            },
+        ],
+    }
+    findings = zuulcilint_checker.find_duplicate_semaphores(jobs)
+    assert [str(f) for f in findings] == ["s1 (job 'j' in jobs.yaml)"]
+
+
+def test_find_invalid_playbook_paths_deduplicated_with_context():
+    """The same missing path used twice by one job is reported once; other jobs separately."""
+    jobs = {
+        "jobs.yaml": [
+            {"job": {"name": "j1", "pre-run": "missing.yaml", "run": ["missing.yaml"]}},
+            {"job": {"name": "j2", "run": {"name": "missing.yaml"}}},
+        ],
+    }
+    findings = zuulcilint_checker.find_invalid_playbook_paths(jobs)
+    assert [str(f) for f in findings] == [
+        "missing.yaml (job 'j1' in jobs.yaml)",
+        "missing.yaml (job 'j2' in jobs.yaml)",
+    ]
+
+
+def test_finding_without_references_is_just_the_name():
+    """Legacy name-only accessors still work and render as bare names."""
+    finding = zuulcilint_checker.Finding("name")
+    assert str(finding) == "name"
+    assert finding.file is None
+    assert finding.job is None
+    assert str(zuulcilint_checker.Reference(job="j")) == "job 'j'"
+    assert str(zuulcilint_checker.DuplicateJobFinding("dup")) == "dup"

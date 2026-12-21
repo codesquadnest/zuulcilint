@@ -66,6 +66,14 @@ Each rule accepts one of: `error`, `warning`, `disable`.
 
 Setting a rule to `disable` skips it entirely — it produces no output and does not affect the exit code.
 
+Each finding names where it comes from, in a stable (sorted) order. A missing
+nodeset or secret, or a duplicate semaphore, is counted once per name and lists
+every job and file referencing it, e.g. `ubuntu-jammy (job 'base' in
+zuul.d/jobs.yaml)`; a duplicated job lists the files defining it, e.g.
+`base (defined in zuul.d/a.yaml, zuul.d/b.yaml)`. An invalid playbook path is
+counted once per distinct path, job and file, so a path listed twice by the same
+job is reported once.
+
 Promoting a default-`warning` rule to `error` causes a non-zero exit when that rule finds issues.
 
 ## CLI Flag Precedence

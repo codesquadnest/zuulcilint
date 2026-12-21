@@ -121,15 +121,20 @@ omitted, the format is inferred from the file extension (`.json`, `.yaml`,
   "summary": {"errors": 1, "warnings": 1},
   "findings": [
     {"file": "zuul.d/jobs.yaml", "rule": "schema", "message": "'install-docker' is not of type 'object'", "path": [1, "job", "roles", 0], "severity": "error"},
-    {"file": null, "rule": "check-duplicated-jobs", "message": "duplicate job: base", "severity": "warning"}
+    {"file": "zuul.d/base.yaml", "rule": "check-duplicated-jobs", "message": "duplicate job: base", "job": "base", "references": [{"file": "zuul.d/base.yaml", "job": "base"}, {"file": "zuul.d/jobs.yaml", "job": "base"}], "severity": "warning"}
   ]
 }
 ```
 
-Each finding has `file` (`null` for cross-file checks such as duplicate jobs),
-`rule` (`schema`, `yaml-syntax`, `file-extension`, a configurable rule name,
-or one of the run-stopping errors below), `message` and `severity`; schema
-errors also carry the `path` inside the document. Severities follow the
+Each finding has `file`, `rule` (`schema`, `yaml-syntax`, `file-extension`, a
+configurable rule name, or one of the run-stopping errors below), `message` and
+`severity`; schema errors also carry the `path` inside the document. Findings of
+the configurable rules also carry `references`, every `{file, job}` involved
+(sorted by file, then job), and `job` when known; their `file` and `job` are
+those of the first reference. For a duplicated job the references are the files
+defining it; for a missing nodeset or secret, a duplicate semaphore or an invalid
+playbook path they are the jobs (and their files) referencing it. `file` is
+`null` only when it cannot be known (e.g. a run that stopped early without one). Severities follow the
 configuration file, `--warnings-as-errors` and `--ignore-warnings` exactly as
 the text output does.
 
