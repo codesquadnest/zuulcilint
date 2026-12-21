@@ -229,3 +229,45 @@ def test_check_duplicated_semaphores_dict_and_other_run_types():
         "semaphore2",
         "semaphore3",
     }
+
+
+def test_check_duplicated_semaphores_deprecated_singular_alias():
+    """The deprecated singular ``semaphore`` job attribute is checked too."""
+    jobs = [
+        {
+            "job": {
+                "name": "job1",
+                "semaphore": "semaphore1",
+                "run": {"name": "playbooks/run.yaml", "semaphores": "semaphore1"},
+            },
+        },
+    ]
+    assert zuulcilint_checker.check_duplicate_semaphore(jobs) == {"semaphore1"}
+
+
+def test_check_duplicated_semaphores_ignores_malformed_jobs():
+    """Malformed jobs (schema errors) are skipped instead of crashing the check."""
+    jobs = [
+        None,
+        {"job": None},
+        {"job": "foo"},
+        {"job": {"name": ["a", "b"], "semaphores": "s1", "run": {"semaphores": "s1"}}},
+        {"job": {"semaphores": "s1", "run": {"semaphores": "s1"}}},
+    ]
+    assert zuulcilint_checker.check_duplicate_semaphore(jobs) == set()
+
+
+def test_check_duplicated_jobs_ignores_non_string_names():
+    """A job whose name is not a string does not crash the duplicate-jobs check."""
+    jobs = {
+        pathlib.Path("a.yaml"): [{"job": {"name": ["a", "b"]}}, {"job": {"name": "j"}}],
+        pathlib.Path("b.yaml"): [{"job": {"name": "j"}}],
+    }
+    assert zuulcilint_checker.check_duplicated_jobs(jobs) == {"j"}
+
+
+def test_check_inexistent_nodesets_nodeset_without_name():
+    """A nodeset without a name does not crash the inexistent-nodesets check."""
+    nodesets = [{"nodeset": {"nodes": [{"name": "n1", "label": "l"}]}}]
+    jobs = [{"job": {"name": "j", "nodeset": "missing"}}]
+    assert zuulcilint_checker.check_inexistent_nodesets(nodesets, jobs) == {"missing"}

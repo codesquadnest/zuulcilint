@@ -370,3 +370,62 @@ def test_cli_dir_matching_exclude_no_warning(tmp_path, capsys):
     with pytest.raises(SystemExit):
         main(["--config", str(cfg), "tests/zuul_data"])
     assert "explicitly passed but matches an exclude pattern" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "---\n",
+        "---\n- job: foo\n",
+        "---\n- job:\n    name: [a, b]\n",
+        "---\n- nodeset: {nodes: []}\n",
+    ],
+)
+def test_cli_malformed_zuul_file_reports_errors_without_crashing(tmp_path, capsys, content):
+    """Schema-invalid files fail with validation errors, not a traceback."""
+    path = tmp_path / "zuul.yaml"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path)])
+    assert exc_info.value.code == 1
+    assert "YAML validation errors" in capsys.readouterr().err
+
+
+def test_cli_warnings_as_errors_lists_all_warning_rules(tmp_path, capsys):
+    """With warnings-as-errors, warning-level semaphore/playbook findings are in the summary."""
+    zuul = tmp_path / "zuul.yaml"
+    zuul.write_text(
+        textwrap.dedent("""\
+            ---
+            - job:
+                name: j1
+                semaphores: s1
+                run:
+                  - name: playbooks/missing.yaml
+                    semaphores: s1
+        """),
+    )
+    cfg = tmp_path / "cfg.yaml"
+    cfg.write_text(
+        "version: 1\nrules:\n"
+        "  check-duplicate-semaphore: warning\n  check-playbook-paths: warning\n",
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--config", str(cfg), str(zuul)])
+    assert exc_info.value.code == 0
+    assert "Total warnings: 2" in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--config", str(cfg), "--warnings-as-errors", str(zuul)])
+    assert exc_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "Total errors: 2\n" in err
+    assert "Duplicated semaphores errors: 1" in err
+    assert "Playbook path errors: 1" in err
+
+
+def test_cli_total_warnings_counts_yml_files(capsys):
+    """The warnings total includes files skipped for their ``.yml`` extension."""
+    with pytest.raises(SystemExit):
+        main(["tests/zuul_data"])
+    assert "Total warnings: 7" in capsys.readouterr().out

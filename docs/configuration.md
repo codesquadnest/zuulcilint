@@ -7,7 +7,7 @@ zuulcilint supports an optional YAML configuration file for controlling linting 
 Config sources are **mutually exclusive** — only the highest-priority source found is used. Resolution order (later/higher overrides earlier/lower):
 
 1. `~/.zuulcilint.yaml` — user home (lowest priority)
-2. `<repo-root>/.zuulcilint.yaml` — repository-level config (committed alongside your Zuul files)
+2. `./.zuulcilint.yaml` — repository-level config, looked up in the **current working directory** (run zuulcilint from the repository root so it is found)
 3. `--config <path>` — explicit path passed on the CLI (highest priority, overrides both above)
 
 Only one config file is ever loaded. If `--config` is given, home and repo-level files are ignored. If a repo-level file exists, the home-level file is ignored.
@@ -71,9 +71,9 @@ Promoting a default-`warning` rule to `error` causes a non-zero exit when that r
 | Scenario | Behaviour |
 |----------|-----------|
 | `--warnings-as-errors` CLI flag | Always wins; config `warnings-as-errors: true` is equivalent |
-| `--check-playbook-paths` CLI flag | Always runs the check at `error` severity, even if config says `disable` |
+| `--check-playbook-paths` CLI flag | Always runs the check; at `error` severity unless config sets the rule to `warning` (a config `disable` is overridden to `error`) |
 | `--config <path>` | Used exclusively; home and repo-level configs are ignored |
-| `--ignore-warnings` | Suppresses warning output (unaffected by config) |
+| `--ignore-warnings` | Suppresses the warnings summary and keeps warnings from failing the run (unaffected by config); per-check progress output still lists findings |
 
 ## Examples
 

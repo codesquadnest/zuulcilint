@@ -121,7 +121,13 @@ def get_zuul_object_from_yaml(
     """
     try:
         with pathlib.Path.open(zuul_yaml_file, encoding="utf-8") as f:
-            return [obj for obj in yaml.safe_load(f) if obj.get(obj_type.value)]
+            data = yaml.safe_load(f)
+            if data is None:
+                return []
+            # Non-mapping values (e.g. ``- job: foo``) are schema errors; skip them
+            # here so the rule checks don't crash on them.
+            key = obj_type.value
+            return [obj for obj in data if obj.get(key) and isinstance(obj[key], dict)]
     except FileNotFoundError:
         print(f"Zuul YAML file not found: {zuul_yaml_file}", file=sys.stderr)
         sys.exit(1)

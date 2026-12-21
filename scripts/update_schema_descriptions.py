@@ -54,6 +54,8 @@ DOC_FILES = (
     "drivers/mqtt.rst",
 )
 FETCH_TIMEOUT = 30
+MAX_DOC_BYTES = 5 * 1024 * 1024  # the largest Zuul doc page is well under 1 MiB
+_REF_RE = re.compile(r"^[\w.\-]+$")
 
 # Schema title prefix -> documentation attribute path prefix, for naming differences.
 ALIASES: dict[str, str] = {
@@ -343,12 +345,23 @@ def load_doc(zuul_ref: str, rel_path: str, docs_dir: Path | None) -> str:
         except OSError as exc:
             msg = f"cannot read {base / rel_path}: {exc}"
             raise UpdateError(msg) from exc
+    if not _REF_RE.match(zuul_ref) or ".." in zuul_ref:
+        msg = f"invalid Zuul ref {zuul_ref!r}: expected a tag such as 11.2.0"
+        raise UpdateError(msg)
     url = DOC_URL.format(ref=zuul_ref, path=rel_path)
     try:
         with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as resp:  # noqa: S310
-            return resp.read().decode("utf-8")
+            data = resp.read(MAX_DOC_BYTES + 1)
     except (urllib.error.URLError, OSError) as exc:
         msg = f"cannot fetch {url}: {exc}"
+        raise UpdateError(msg) from exc
+    if len(data) > MAX_DOC_BYTES:
+        msg = f"cannot fetch {url}: response exceeds {MAX_DOC_BYTES} bytes"
+        raise UpdateError(msg)
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        msg = f"cannot decode {url}: {exc}"
         raise UpdateError(msg) from exc
 
 
@@ -521,7 +534,9 @@ def _run(args: argparse.Namespace) -> int:
     if args.check:
         return 1 if updates else 0
     if not args.dry_run and updates:
-        args.schema.write_text(new_text, encoding="utf-8")
+        # newline="" keeps LF line endings on every platform (no CRLF on Windows).
+        with args.schema.open("w", encoding="utf-8", newline="") as f:
+            f.write(new_text)
     return 0
 
 

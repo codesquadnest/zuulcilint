@@ -240,8 +240,8 @@ def print_warnings(
         else 0
     )
 
-    n_total = n_duplicate_jobs + n_nodeset + n_duplicate_semaphores + n_playbook_paths
-    if n_bad_yaml == 0 and n_total == 0:
+    n_total = n_bad_yaml + n_duplicate_jobs + n_nodeset + n_duplicate_semaphores + n_playbook_paths
+    if n_total == 0:
         return
 
     if severity == MsgSeverity.WARNING:
@@ -315,6 +315,10 @@ def _build_extra_message(
         extra_msg += f"\nDuplicated jobs errors: {counts['check-duplicated-jobs']}"
     if severities["check-inexistent-nodesets"] == "warning" and counts["check-inexistent-nodesets"]:
         extra_msg += f"\nInexistent nodesets errors: {counts['check-inexistent-nodesets']}"
+    if severities["check-duplicate-semaphore"] == "warning" and counts["check-duplicate-semaphore"]:
+        extra_msg += f"\nDuplicated semaphores errors: {counts['check-duplicate-semaphore']}"
+    if severities["check-playbook-paths"] == "warning" and counts["check-playbook-paths"]:
+        extra_msg += f"\nPlaybook path errors: {counts['check-playbook-paths']}"
     return extra_msg
 
 
@@ -325,10 +329,10 @@ def _build_error_message(
     n_yaml_errors: int,
 ) -> str:
     """Build the failure summary message."""
-    err_msg = f"Total errors: {total_errs}\n"
+    err_msg = f"Total errors: {total_errs}"
 
     if severities["check-duplicate-semaphore"] == "error" and counts["check-duplicate-semaphore"]:
-        err_msg += f"Duplicated semaphores: {counts['check-duplicate-semaphore']}"
+        err_msg += f"\nDuplicated semaphores: {counts['check-duplicate-semaphore']}"
     if severities["check-playbook-paths"] == "error" and counts["check-playbook-paths"]:
         err_msg += f"\nPlaybook path errors: {counts['check-playbook-paths']}"
     if n_yaml_errors:
