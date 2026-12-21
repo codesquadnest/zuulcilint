@@ -150,11 +150,14 @@ def test_yaml_keeps_non_ascii_characters():
     assert "nödeset-ü" in out
 
 
+EXPECTED_MISSING_SECRETS = 2
+
+
 def test_report_includes_inexistent_secrets(capsys):
     """The secrets rule shows up in machine-readable reports."""
     with pytest.raises(SystemExit):
         main(["tests/zuul_data_secrets", "--output-format", "json"])
     report = json.loads(capsys.readouterr().out)
     rules = [f["rule"] for f in report["findings"]]
-    assert rules.count("check-inexistent-secrets") == 2
-    assert report["summary"]["warnings"] == 2
+    assert rules.count("check-inexistent-secrets") == EXPECTED_MISSING_SECRETS
+    assert report["summary"]["warnings"] == EXPECTED_MISSING_SECRETS

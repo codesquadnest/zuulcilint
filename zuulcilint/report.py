@@ -59,7 +59,7 @@ def build_report(
         severity = rule_severities.get(rule, DEFAULT_RULES[rule])
         if severity == "disable":
             continue
-        for item in sorted(str(i) for i in results[key]):
+        for item in sorted(str(i) for i in results.get(key, [])):
             entry = {"file": None, "rule": rule, "message": f"{prefix}: {item}" if prefix else item}
             if severity == "error":
                 findings.append({**entry, "severity": "error"})
