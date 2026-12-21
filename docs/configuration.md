@@ -82,6 +82,8 @@ A nodeset written inline in a job (a mapping with `nodes`) is not a reference to
 a named nodeset, so `check-inexistent-nodesets` does not report it; a nodeset
 given by name, or a named entry of an inline nodeset's `alternatives`, is checked.
 
+Promoting a default-`warning` rule to `error` causes a non-zero exit when that rule finds issues.
+
 ### Secret naming pattern
 
 `check-secret-naming` checks the `name` of every secret defined in the scanned
@@ -107,11 +109,11 @@ rules:
 ```
 
 A pattern that is not a valid regular expression is a configuration error (exit
-status 1). Each finding names the secret and the file(s) defining it, e.g.
+status 1). The pattern is
+used as written, so avoid nested quantifiers such as `(a+)+`, which can take
+exponential time on long names. Each finding names the secret and the file(s) defining it, e.g.
 `Site-Creds (in zuul.d/secrets.yaml)`; in json/yaml reports the defining file is
 the finding's `file`.
-
-Promoting a default-`warning` rule to `error` causes a non-zero exit when that rule finds issues.
 
 ## CLI Flag Precedence
 
