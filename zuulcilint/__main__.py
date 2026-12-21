@@ -19,7 +19,7 @@ from jsonschema import Draft201909Validator
 import zuulcilint.checker as zuul_checker
 import zuulcilint.report as zuul_report
 import zuulcilint.utils as zuul_utils
-from zuulcilint.config import DEFAULT_RULES, load_config
+from zuulcilint.config import DEFAULT_RULES, _resolve_config_path, load_config
 from zuulcilint.utils import MsgSeverity, ZuulObject
 
 # Register constructors for custom YAML tags
@@ -81,8 +81,11 @@ def lint(file_path: str, schema: dict, findings: list | None = None) -> int:
                         {"file": str(file_path), "rule": "yaml-syntax", "message": str(e)},
                     )
     except FileNotFoundError as e:
-        print(f"{e.filename} not found!\nExiting")
-        sys.exit(1)
+        message = f"{e.filename} not found!\nExiting"
+        print(message)
+        raise zuul_utils.LintAbortError(
+            [{"file": str(e.filename), "rule": "path", "message": message}],
+        ) from e
 
     return errors
 
@@ -165,9 +168,12 @@ def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
     """
     missing = [file for file in files if not pathlib.Path(file).exists()]
     if missing:
+        findings = []
         for file in missing:
-            print(f"error: path does not exist: {file}", file=sys.stderr)
-        sys.exit(1)
+            message = f"error: path does not exist: {file}"
+            print(message, file=sys.stderr)
+            findings.append({"file": file, "rule": "path", "message": message})
+        raise zuul_utils.LintAbortError(findings)
 
     zuul_yaml_files = defaultdict(list)
     for file in files:
@@ -695,17 +701,49 @@ def main(argv: list[str] | None = None):
     human_stream = sys.stdout
     if args.output_format != "text" and not args.output_file:
         human_stream = sys.stderr
+    # Schema/YAML errors found so far, reported too if the run stops early.
+    schema_findings: list[dict] = []
     with contextlib.redirect_stdout(human_stream):
-        _run(args, report_stream)
+        try:
+            _run(args, report_stream, schema_findings)
+        except zuul_utils.LintAbortError as exc:
+            if args.output_format != "text":
+                report = zuul_report.build_abort_report(schema_findings, exc.findings)
+                _write_report(report, args, report_stream)
+            raise
 
 
-def _run(args: argparse.Namespace, report_stream) -> None:
-    """Run the linter for parsed arguments; exits via print_results()."""
+def _write_report(report: dict, args: argparse.Namespace, report_stream) -> None:
+    """Write the json/yaml report, exiting with status 1 if it cannot be written."""
+    try:
+        zuul_report.write_report(report, args.output_format, args.output_file, report_stream)
+    except OSError as exc:
+        zuul_utils.print_bold(f"Cannot write report: {exc}", MsgSeverity.ERROR)
+        sys.exit(1)
+
+
+def _config_file_for_report(config_path: str | None) -> str | None:
+    """Return the config file in use (explicit or auto-discovered) for a report finding."""
+    path, _ = _resolve_config_path(config_path)
+    return str(path) if path is not None else None
+
+
+def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -> None:
+    """Run the linter for parsed arguments; exits via print_results().
+
+    Raises
+    ------
+        LintAbortError: If the run stops early (bad config, missing path, unparsable YAML).
+
+    """
     try:
         config = load_config(args.config)
     except (FileNotFoundError, TypeError, ValueError) as exc:
-        zuul_utils.print_bold(f"Config error: {exc}", MsgSeverity.ERROR)
-        sys.exit(1)
+        message = f"Config error: {exc}"
+        zuul_utils.print_bold(message, MsgSeverity.ERROR)
+        raise zuul_utils.LintAbortError(
+            [{"file": _config_file_for_report(args.config), "rule": "config", "message": message}],
+        ) from exc
 
     rule_severities: dict = config["rules"]
     # CLI --warnings-as-errors takes precedence; config value is the fallback.
@@ -742,7 +780,6 @@ def _run(args: argparse.Namespace, report_stream) -> None:
     }
 
     # Lint all Zuul YAML files
-    schema_findings: list[dict] = []
     results["yaml_schema_errors"] = lint_all_yaml_files(zuul_good_yaml, schema, schema_findings)
 
     results["playbook_paths"], rule_severities = _run_playbook_check(
@@ -769,11 +806,7 @@ def _run(args: argparse.Namespace, report_stream) -> None:
             warnings_as_errors=effective_wae,
             ignore_warnings=args.ignore_warnings,
         )
-        try:
-            zuul_report.write_report(report, args.output_format, args.output_file, report_stream)
-        except OSError as exc:
-            zuul_utils.print_bold(f"Cannot write report: {exc}", MsgSeverity.ERROR)
-            sys.exit(1)
+        _write_report(report, args, report_stream)
 
     print_results(
         results,

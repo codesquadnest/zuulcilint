@@ -127,14 +127,21 @@ omitted, the format is inferred from the file extension (`.json`, `.yaml`,
 ```
 
 Each finding has `file` (`null` for cross-file checks such as duplicate jobs),
-`rule` (`schema`, `file-extension` or a configurable rule name),
-`message` and `severity`; schema errors also carry the `path` inside the
-document. Severities follow the configuration file, `--warnings-as-errors`
-and `--ignore-warnings` exactly as the text output does.
+`rule` (`schema`, `yaml-syntax`, `file-extension`, a configurable rule name,
+or one of the run-stopping errors below), `message` and `severity`; schema
+errors also carry the `path` inside the document. Severities follow the
+configuration file, `--warnings-as-errors` and `--ignore-warnings` exactly as
+the text output does.
 
-No report is written when the run aborts early (unparsable YAML, an invalid
-configuration file or a missing path): the process exits with status 1 and a
-message on stderr.
+A report is also written when the run stops early, so tools always get a
+parseable result and an `--output-file` left by an earlier run is overwritten.
+Such a report has `"passed": false` and lists the errors found so far plus the
+one that stopped the run, at `error` severity: `yaml-syntax` (a file that cannot
+be parsed), `config` (an invalid or missing configuration file), `path` (a path
+given on the command line that does not exist) or `schema-file` (a missing or
+invalid `--schema` file) or `schema` (a data file that is not a Zuul
+configuration). The exit status is 1 and the message is still printed
+on stderr.
 
 ### Warnings
 

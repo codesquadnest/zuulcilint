@@ -80,6 +80,32 @@ def build_report(
     }
 
 
+def build_abort_report(findings: list[dict], abort_findings: list[dict]) -> dict:
+    """Build a failed report for a run that stopped early.
+
+    Args:
+    ----
+        findings: Schema/YAML errors collected before the run stopped.
+        abort_findings: The error(s) that stopped the run; one already present in
+            findings for the same file and rule is not repeated.
+
+    Returns:
+    -------
+        A dict with "passed" (always False), "summary" and "findings" keys.
+
+    """
+    seen = {(f["file"], f["rule"]) for f in findings}
+    errors = [
+        {**f, "severity": "error"}
+        for f in [*findings, *(a for a in abort_findings if (a["file"], a["rule"]) not in seen)]
+    ]
+    return {
+        "passed": False,
+        "summary": {"errors": len(errors), "warnings": 0},
+        "findings": errors,
+    }
+
+
 def render_report(report: dict, output_format: str) -> str:
     """Serialize a report as JSON or YAML (safe dumper)."""
     if output_format == "json":
