@@ -16,6 +16,7 @@ OUTPUT_FORMATS = ("text", "json", "yaml")
 _RULE_FINDINGS = {
     "duplicated_jobs": ("check-duplicated-jobs", "duplicate job"),
     "inexistent_nodesets": ("check-inexistent-nodesets", "inexistent nodeset"),
+    "inexistent_secrets": ("check-inexistent-secrets", "inexistent secret"),
     "duplicate_semaphores": ("check-duplicate-semaphore", "duplicate semaphore"),
     "playbook_paths": ("check-playbook-paths", None),
 }

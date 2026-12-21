@@ -148,3 +148,13 @@ def test_yaml_keeps_non_ascii_characters():
     """YAML output is readable, not escaped (e.g. nodeset names with umlauts)."""
     out = render_report({"findings": [{"message": "nödeset-ü"}]}, "yaml")
     assert "nödeset-ü" in out
+
+
+def test_report_includes_inexistent_secrets(capsys):
+    """The secrets rule shows up in machine-readable reports."""
+    with pytest.raises(SystemExit):
+        main(["tests/zuul_data_secrets", "--output-format", "json"])
+    report = json.loads(capsys.readouterr().out)
+    rules = [f["rule"] for f in report["findings"]]
+    assert rules.count("check-inexistent-secrets") == 2
+    assert report["summary"]["warnings"] == 2
