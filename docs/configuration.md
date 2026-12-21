@@ -60,7 +60,7 @@ Each rule accepts one of: `error`, `warning`, `disable`.
 | `check-playbook-paths` | `disable` | Validate that playbook paths referenced in jobs exist on disk. Opt-in: also requires `--check-playbook-paths` CLI flag, or set to `error`/`warning` here to enable without the flag. |
 | `check-duplicated-jobs` | `warning` | Detect jobs defined more than once across the scanned files. |
 | `check-inexistent-nodesets` | `warning` | Detect jobs referencing nodesets that are not defined. |
-| `check-duplicate-semaphore` | `error` | Detect jobs that declare the same semaphore in both `semaphore` and `run`. |
+| `check-duplicate-semaphore` | `error` | Detect jobs that declare the same semaphore in both `semaphores` and any playbook entry (`pre-run`, `run`, `post-run`, `cleanup-run`). |
 
 Setting a rule to `disable` skips it entirely — it produces no output and does not affect the exit code.
 
