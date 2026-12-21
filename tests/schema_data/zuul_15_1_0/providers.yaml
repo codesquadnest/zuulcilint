@@ -1,0 +1,70 @@
+# Zuul-launcher objects (image, flavor, label, section, provider) accepted in zuul.d.
+- image:
+    name: debian-bookworm
+    type: zuul
+    description: Debian built by Zuul
+    retain-count: 2
+    max-retain-count: 5
+
+- image:
+    name: ubuntu-noble
+    type: cloud
+
+- flavor:
+    name: normal
+    description: 4 CPUs, 8 GiB RAM
+
+- label:
+    name: debian-normal
+    image: debian-bookworm
+    flavor: normal
+    description: A Debian node
+    min-ready: 1
+    max-ready-age: 3600
+    max-age: 86400
+    min-retention-time: 300
+    max-nodes: 10
+    aliases: debian
+
+- label:
+    name: ubuntu-normal
+    image: ubuntu-noble
+    flavor: normal
+    aliases: [ubuntu, noble]
+
+- section:
+    name: aws-base
+    abstract: true
+    connection: aws
+    description: Shared AWS settings
+    region: us-east-1
+    boot-timeout: 120
+    launch-timeout: 600
+    flavors:
+      - name: normal
+        instance-type: t3.medium
+    images:
+      - name: ubuntu-noble
+        image-id: ami-1234567
+      - debian-bookworm
+    labels:
+      - name: debian-normal
+        key-name: zuul
+      - ubuntu-normal
+
+- section:
+    name: aws-us-east-1
+    parent: aws-base
+
+- provider:
+    name: aws-us-east-1-main
+    section: aws-us-east-1
+    description: Main AWS provider
+    labels:
+      - debian-normal
+      - name: ubuntu-normal
+        max-servers: 5
+    images:
+      - debian-bookworm
+    resource-limits:
+      instances: 10

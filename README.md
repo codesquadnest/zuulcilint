@@ -11,6 +11,20 @@ It validates your Zuul YAML (jobs, nodesets, pipelines, projects, secrets,
 semaphores, ...) against a JSON Schema and runs a few extra sanity checks, so
 mistakes are caught locally or in CI before they reach your Zuul deployment.
 
+The bundled schema follows **Zuul 15.1.0**. It covers every object Zuul accepts in
+`zuul.d` / `.zuul.yaml` (`job`, `nodeset`, `secret`, `semaphore`, `queue`, `pragma`,
+`project`, `project-template`, `pipeline`, `image`, `flavor`, `label`, `section` and
+`provider`) and the pipeline triggers, reporters and requirements of the in-tree drivers
+(gerrit, github, gitlab, pagure, git, zuul, timer, mqtt, smtp, sql, elasticsearch).
+Driver-specific attributes of `section` and `provider` (for example `region` or
+`launch-timeout`) are accepted without validation. Tenant configuration
+(`tenant`, `authorization-rule`, `api-root`, ...) is not part of `zuul.d` and is rejected.
+
+Compared with the Zuul 11.2.0 schema, a few values that Zuul 15 no longer accepts are now
+reported: `job.ansible-version` 8 and 9 (Zuul 15 supports 11 and 13), the GitHub reporter
+option `status-url`, and `pipeline.variant-description` (documented by Zuul, but rejected by
+its configuration loader).
+
 Useful Zuul CI references:
 
 - [Zuul documentation](https://zuul-ci.org/docs/zuul/latest/)

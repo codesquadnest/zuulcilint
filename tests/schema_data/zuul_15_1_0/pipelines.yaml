@@ -1,0 +1,171 @@
+# Pipeline attributes and driver options added or changed between Zuul 11.2.0 and 15.1.0,
+# plus the in-tree drivers (gitlab, pagure, git, smtp, sql, elasticsearch) that the schema
+# did not cover before.
+- pipeline:
+    name: check
+    description: Newly uploaded changes.
+    manager: independent
+    precedence: normal-high
+    allow-parameters: true
+    merge-error-message: Merge error, please contact an administrator.
+    trigger:
+      gerrit:
+        - event: patchset-created
+          debug: true
+        - event:
+            - change-abandoned
+            - wip-state-changed
+            - vote-deleted
+        - event: pending-check
+          uuid: zuul:check
+        - event: comment-added
+          approval:
+            Code-Review: 2
+          require-approval:
+            username: jenkins
+            Verified: [1, 2]
+      github:
+        - event: pull_request
+          action:
+            - opened
+            - edited
+            - ready_for_review
+          label: recheck
+          unlabel: do-not-merge
+          permission: write
+          debug: true
+        - event: pull_request_review
+          action: submitted
+          state: commented
+      timer:
+        time: "0 4 * * *"
+        dereference: true
+      zuul:
+        - event: image-build
+          pipeline: ^post$
+          debug: false
+    require:
+      gerrit:
+        hashtags: ready
+        approval:
+          Code-Review: 2
+          username: reviewer
+      github:
+        review:
+          type: approved
+          permission: write
+    reject:
+      gerrit:
+        hashtags:
+          - regex: ^wip.*
+            negate: false
+    start:
+      github:
+        check: queued
+    success:
+      gerrit:
+        Verified: 1
+        notify: NONE
+      github:
+        comment: false
+        label: tested
+      mqtt:
+        topic: "zuul/{pipeline}/{project}"
+        qos: 1
+      smtp:
+        to: you@example.com
+        from: zuul@example.com
+        subject: Change {change} passed
+      mysql:
+      es:
+        index: zuul-index
+        index-vars: true
+    failure:
+      gerrit: Verified -1
+    merge-error:
+      gerrit:
+        Verified: -1
+    config-error:
+      gerrit:
+        Verified: -1
+
+- pipeline:
+    name: gate
+    manager: dependent
+    precedence: 300
+    supercedes: check
+    window: 10
+    window-floor: 2
+    window-ceiling: 20
+    window-increase-type: exponential
+    window-increase-factor: 2
+    window-decrease-type: linear
+    window-decrease-factor: 1
+    disable-after-consecutive-failures: 3
+    trigger:
+      gitlab:
+        - event: gl_merge_request
+          action: [opened, reopened, labeled]
+          labels: gateit
+          unlabels:
+            - verified
+        - event: gl_push
+          ref: ^refs/heads/.*$
+    require:
+      gitlab:
+        open: true
+        approved: true
+        labels: gateit
+      pagure:
+        score: 1
+        status: success
+        tags: [gateit]
+    reject:
+      gitlab:
+        merged: true
+    success:
+      gitlab:
+        approval: true
+        merge: true
+        unlabel: gateit
+      pagure:
+        status: success
+        merge: true
+
+- pipeline:
+    name: post
+    manager: supercedent
+    trigger:
+      git:
+        - event: ref-updated
+          ref: ^refs/heads/.*$
+          ignore-deletes: false
+      pagure:
+        - event: pg_push
+          ref: ^refs/heads/.*$
+        - event: pg_pull_request
+          action: [tagged, thumbsup]
+          tag: release
+
+- pipeline:
+    name: image
+    manager: independent
+    precedence: minimum
+    trigger:
+      zuul:
+        - event: [image-build, image-validate]
+    success:
+      zuul:
+        image-built: true
+        image-validated: true
+      sqlreporter:
+
+- pipeline:
+    name: on-demand
+    manager: independent
+    allow-parameters: true
+    trigger: {}
+
+- pipeline:
+    name: manual
+    manager: serial

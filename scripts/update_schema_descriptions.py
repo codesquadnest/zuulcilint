@@ -16,7 +16,7 @@ future work.
 Examples:
     python -m scripts.update_schema_descriptions --dry-run --report
     python -m scripts.update_schema_descriptions --check
-    python -m scripts.update_schema_descriptions --docs-dir ~/src/zuul --zuul-ref 11.2.0
+    python -m scripts.update_schema_descriptions --docs-dir ~/src/zuul --zuul-ref 15.1.0
 
 Exit status: 0 on success, 1 if ``--check`` finds outdated descriptions, 2 on errors.
 
@@ -47,11 +47,21 @@ DOC_FILES = (
     "config/queue.rst",
     "config/secret.rst",
     "config/semaphore.rst",
+    "config/image.rst",
+    "config/flavor.rst",
+    "config/label.rst",
+    "config/section.rst",
+    "config/provider.rst",
     "drivers/gerrit.rst",
     "drivers/github.rst",
+    "drivers/gitlab.rst",
+    "drivers/pagure.rst",
+    "drivers/git.rst",
     "drivers/zuul.rst",
     "drivers/timer.rst",
     "drivers/mqtt.rst",
+    "drivers/smtp.rst",
+    "drivers/elasticsearch.rst",
 )
 FETCH_TIMEOUT = 30
 MAX_DOC_BYTES = 5 * 1024 * 1024  # the largest Zuul doc page is well under 1 MiB
@@ -346,7 +356,7 @@ def load_doc(zuul_ref: str, rel_path: str, docs_dir: Path | None) -> str:
             msg = f"cannot read {base / rel_path}: {exc}"
             raise UpdateError(msg) from exc
     if not _REF_RE.match(zuul_ref) or ".." in zuul_ref:
-        msg = f"invalid Zuul ref {zuul_ref!r}: expected a tag such as 11.2.0"
+        msg = f"invalid Zuul ref {zuul_ref!r}: expected a tag such as 15.1.0"
         raise UpdateError(msg)
     url = DOC_URL.format(ref=zuul_ref, path=rel_path)
     try:
