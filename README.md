@@ -134,8 +134,8 @@ the configurable rules also carry `references`, every `{file, job}` involved
 those of the first reference. For a duplicated job the references are the files
 defining it; for a missing nodeset or secret, a duplicate semaphore or an invalid
 playbook path they are the jobs (and their files) referencing it. `file` is
-`null` only when it cannot be known (e.g. a run that stopped early without one). Severities follow the
-configuration file, `--warnings-as-errors` and `--ignore-warnings` exactly as
+`null` only when it cannot be known (e.g. a run that stopped early without
+one). Severities follow the configuration file, `--warnings-as-errors` and `--ignore-warnings` exactly as
 the text output does.
 
 A report is also written when the run stops early, so tools always get a
