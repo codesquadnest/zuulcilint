@@ -76,7 +76,7 @@ Promoting a default-`warning` rule to `error` causes a non-zero exit when that r
 | `--check-playbook-paths` CLI flag | Always runs the check; at `error` severity unless config sets the rule to `warning` (a config `disable` is overridden to `error`) |
 | `--config <path>` | Used exclusively; home and repo-level configs are ignored |
 | `--ignore-warnings` | Suppresses the warnings summary and keeps warnings from failing the run (unaffected by config); per-check progress output still lists findings |
-| `--output-format json\|yaml` | The machine-readable report applies the same rule severities and flags as the text output |
+| `--output-format json\|yaml` | The machine-readable report applies the same rule severities and flags as the text output. An invalid or missing config file still produces a report (`"passed": false`, one finding with rule `config`) and exit status 1 |
 
 ## Examples
 

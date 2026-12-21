@@ -48,6 +48,34 @@ class ZuulObject(Enum):
     TEMPLATE = "project-template"
 
 
+class LintAbortError(SystemExit):
+
+    """An error that stops the run before all files are checked.
+
+    It is a SystemExit with status 1, so callers that do not handle it exit as
+    before; the CLI catches it to still write a json/yaml report.
+    """
+
+    def __init__(self, findings: list[dict]) -> None:
+        """Store the report findings ({"file", "rule", "message"}) describing the error."""
+        super().__init__(1)
+        self.findings = findings
+
+
+def abort(rule: str, message: str, file: str | pathlib.Path | None = None) -> None:
+    """Print message to stderr and stop the run with a LintAbortError.
+
+    Raises
+    ------
+        LintAbortError: Always.
+
+    """
+    print(message, file=sys.stderr)
+    raise LintAbortError(
+        [{"file": None if file is None else str(file), "rule": rule, "message": message}],
+    )
+
+
 def get_zuul_schema(schema_file: str) -> dict:
     """Load the Zuul schema from a JSON file.
 
@@ -64,11 +92,9 @@ def get_zuul_schema(schema_file: str) -> dict:
         with pathlib.Path.open(schema_file, encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
-        print(f"Schema file not found: {schema_file}", file=sys.stderr)
-        sys.exit(1)
+        abort("schema-file", f"Schema file not found: {schema_file}", schema_file)
     except json.JSONDecodeError:
-        print(f"Invalid JSON in schema file: {schema_file}", file=sys.stderr)
-        sys.exit(1)
+        abort("schema-file", f"Invalid JSON in schema file: {schema_file}", schema_file)
 
 
 def get_zuul_yaml_files(path: pathlib.Path) -> dict[str, list[pathlib.Path]]:
@@ -129,14 +155,11 @@ def get_zuul_object_from_yaml(
             key = obj_type.value
             return [obj for obj in data if obj.get(key) and isinstance(obj[key], dict)]
     except FileNotFoundError:
-        print(f"Zuul YAML file not found: {zuul_yaml_file}", file=sys.stderr)
-        sys.exit(1)
+        abort("path", f"Zuul YAML file not found: {zuul_yaml_file}", zuul_yaml_file)
     except yaml.YAMLError:
-        print(f"Invalid YAML in Zuul YAML file: {zuul_yaml_file}", file=sys.stderr)
-        sys.exit(1)
+        abort("yaml-syntax", f"Invalid YAML in Zuul YAML file: {zuul_yaml_file}", zuul_yaml_file)
     except AttributeError:
-        print(f"Invalid Zuul YAML file detected: {obj_type}", file=sys.stderr)
-        sys.exit(1)
+        abort("schema", f"Invalid Zuul YAML file detected: {obj_type}", zuul_yaml_file)
 
 
 def get_playbook_paths_from_job(job: dict[str, str] | None) -> list[str | None]:
