@@ -62,3 +62,19 @@ def test_playbook_errors():
         assert "Playbook path errors: 9" in result.stderr.decode("utf-8")
     except subprocess.CalledProcessError as e:
         pytest.fail(f"Subprocess call failed with error: {e}")
+
+
+def test_secret_requires_exactly_one_of_data_or_oidc():
+    """A secret defining both (or neither of) data and oidc is rejected."""
+    with pytest.raises(subprocess.CalledProcessError) as exc_info:
+        subprocess.run(
+            [
+                "python3",
+                "-m",
+                "zuulcilint",
+                "tests/zuul_data_invalid/zuul-secret-oidc-and-data.yaml",
+            ],
+            check=True,
+            capture_output=True,
+        )
+    assert "Validation error:" in exc_info.value.stderr.decode("utf-8")
