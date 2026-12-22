@@ -42,13 +42,15 @@ jobs:
           fi
           title="Zuul ${latest} released: review the schema"
           existing=$(gh issue list --state all --search "\"${title}\" in:title" \
-            --json title --jq "[.[] | select(.title == \"${title}\")] | length")
+            --json title,body --jq "[.[] | select(.title == \"${title}\" \
+              and (.body | contains(\"<!-- zuul-schema-watch -->\")))] | length")
           if [ "$existing" != "0" ]; then
             echo "Issue already exists: ${title}"
             exit 0
           fi
           compare=$(tail -n 1 result.txt)
           cat > body.md <<BODY
+          <!-- zuul-schema-watch -->
           A newer Zuul release is available. The bundled schema still targets an older one.
 
           $(head -n 1 result.txt)
