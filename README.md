@@ -20,10 +20,41 @@ Driver-specific attributes of `section` and `provider` (for example `region` or
 `launch-timeout`) are accepted without validation. Tenant configuration
 (`tenant`, `authorization-rule`, `api-root`, ...) is not part of `zuul.d` and is rejected.
 
-Compared with the Zuul 11.2.0 schema, a few values that Zuul 15 no longer accepts are now
-reported: `job.ansible-version` 8 and 9 (Zuul 15 supports 11 and 13), the GitHub reporter
-option `status-url`, and `pipeline.variant-description` (documented by Zuul, but rejected by
-its configuration loader).
+### Schema version / upgrading
+
+zuulcilint 1.4.0 and earlier bundled a schema for Zuul 11.2.0. The Zuul 15.1.0 schema
+follows Zuul's own configuration loader more closely, so some configurations that
+passed before are now reported. Each of these is also rejected by Zuul 15.1.0:
+
+- jobs: `host-vars` / `group-vars` values that are not mappings (`host-vars: {node: 1}`);
+  variable names that are not valid Ansible names in `vars`, `extra-vars`, `host-vars`,
+  `group-vars` and secret aliases (`my-var`, `1var`); `deduplicate` values other than a
+  boolean or `auto`; a numeric `override-checkout` (quote it: `"1.0"`);
+  `ansible-version: 9` (Zuul 15.1.0 supports 11 and 13); unknown keys in `roles`,
+  `required-projects`, `dependencies` and `semaphores` entries; a `name` in an inline
+  nodeset
+- nodesets: a node without `label`, node or group names `localhost`, names containing
+  `/` or starting with `.`, a nodeset with neither `nodes` nor `alternatives` (or with
+  both), nested `alternatives`, unknown keys
+- `semaphore.max` that is not an integer; unknown keys in `queue` and `pragma`;
+  `dependencies-by-topic` without `allow-circular-dependencies: true`; queue `type`
+  together with `per-branch`
+- projects and templates: unknown keys in a project pipeline, a `name` inside a job
+  variant, more than one job in one job-list entry, invalid variable names in `vars`,
+  project-only keys (`templates`, `branches`, `merge-mode`, `default-branch`) in a
+  `project-template`
+- pipelines: unknown keys (including `pipeline.variant-description`, which Zuul documents
+  but its loader rejects), `window-floor`, `window-*-factor` or
+  `disable-after-consecutive-failures` below 1, unknown keys in trigger entries, the
+  `status-url` option of the GitHub reporter
+- extra keys next to the object name in a top-level item (`- {job: ..., foo: ...}`)
+
+The new object types are validated too; for example `flavors` in a `provider` is
+rejected (flavors belong in a `section`), as Zuul does.
+
+If you run an older Zuul (for example Zuul 12 to 14 with `ansible-version: 9`), keep
+using the schema that matches it: pass your own schema file with
+`--schema path/to/zuul-schema.json`, for example the one bundled with zuulcilint 1.4.0.
 
 Useful Zuul CI references:
 
@@ -134,7 +165,7 @@ omitted, the format is inferred from the file extension (`.json`, `.yaml`,
   "passed": false,
   "summary": {"errors": 1, "warnings": 1},
   "findings": [
-    {"file": "zuul.d/jobs.yaml", "rule": "schema", "message": "'install-docker' is not of type 'object'", "path": [1, "job", "roles", 0], "severity": "error"},
+    {"file": "zuul.d/jobs.yaml", "rule": "schema", "message": "['install-docker'] is not valid under any of the given schemas", "path": [1, "job", "roles"], "hint": "job.roles[0]: 'install-docker' is not of type 'object'", "severity": "error"},
     {"file": "zuul.d/base.yaml", "rule": "check-duplicated-jobs", "message": "duplicate job: base", "job": "base", "references": [{"file": "zuul.d/base.yaml", "job": "base"}, {"file": "zuul.d/jobs.yaml", "job": "base"}], "severity": "warning"}
   ]
 }
@@ -142,7 +173,13 @@ omitted, the format is inferred from the file extension (`.json`, `.yaml`,
 
 Each finding has `file`, `rule` (`schema`, `yaml-syntax`, `file-extension`, a
 configurable rule name, or one of the run-stopping errors below), `message` and
-`severity`; schema errors also carry the `path` inside the document. Findings of
+`severity`; schema errors also carry the `path` inside the document. When a schema
+error comes from a choice between alternatives (`anyOf`/`oneOf`, reported as "... is
+not valid under any of the given schemas"), the finding also has an optional `hint`:
+the most specific failure found inside the alternatives, as `<location>: <message>`
+(message capped at 200 characters). The text output prints the same text on a `Hint:`
+line. It is a heuristic: for pipeline triggers, reporters and requirements, where the
+driver of a connection is unknown, it can point at another driver's schema. Findings of
 the configurable rules also carry `references`, every `{file, job}` involved
 (sorted by file, then job), and `job` when known; their `file` and `job` are
 those of the first reference. For a duplicated job the references are the files
