@@ -285,3 +285,86 @@ def print_bold(msg: str, msg_type: MsgSeverity) -> None:
         print(f"\n{MsgTypeColor.SUCCESS.value}{msg}{MsgTypeColor.RESET.value}")
     else:
         print(f"{MsgTypeColor.DEFAULT.value}{msg}{MsgTypeColor.RESET.value}")
+
+
+HINT_MAX_LENGTH = 200
+
+
+def format_schema_path(path: list) -> str:
+    """Format a schema error path inside a Zuul item, e.g. ``job.required-projects[1]``.
+
+    The leading list index (the position of the item in the file) is dropped; it is
+    already reported in the ``Path`` line.
+    """
+    parts = list(path)
+    if parts and isinstance(parts[0], int):
+        parts = parts[1:]
+    text = ""
+    for part in parts:
+        if isinstance(part, int):
+            text += f"[{part}]"
+        else:
+            text += f".{part}" if text else str(part)
+    return text
+
+
+_GENERIC_VALIDATORS = frozenset(("type", "anyOf", "oneOf"))
+
+
+def _leaves(error) -> list:
+    if not error.context:
+        return [error]
+    return [leaf for sub in error.context for leaf in _leaves(sub)]
+
+
+def _max_depth(error) -> int:
+    depth = len(error.absolute_path)
+    return max([depth, *(_max_depth(c) for c in error.context or [])])
+
+
+def _branch_score(errors: list) -> tuple:
+    leaves = [leaf for e in errors for leaf in _leaves(e)]
+    # A leaf type/oneOf/anyOf error means the value does not have the alternative's shape.
+    only_shape_mismatches = all(leaf.validator in _GENERIC_VALIDATORS for leaf in leaves)
+    return (only_shape_mismatches, len(leaves), -max(_max_depth(e) for e in errors))
+
+
+def _most_specific(error):
+    """Descend into ``anyOf``/``oneOf`` sub-errors towards the most specific one.
+
+    At each level the alternative (sub-schema) that fits best wins: alternatives that
+    fail only on the value's shape (a list where a mapping is expected, ...) come last,
+    then fewer failures and a deeper position in the document win.  Within the chosen
+    alternative the deepest error that is not a plain type/alternative mismatch is
+    followed.
+    """
+    while error.context:
+        branches: dict[object, list] = defaultdict(list)
+        for sub in error.context:
+            key = sub.relative_schema_path[0] if sub.relative_schema_path else None
+            branches[key].append(sub)
+        branch = min(branches.values(), key=_branch_score)
+        error = max(
+            branch,
+            key=lambda c: (_max_depth(c), c.validator not in _GENERIC_VALIDATORS),
+        )
+    return error
+
+
+def schema_error_hint(error) -> str | None:
+    """Return a hint pointing at the most specific cause of an ``anyOf``/``oneOf`` error.
+
+    Errors such as "... is not valid under any of the given schemas" do not say which
+    part of the value is wrong.  The hint is formatted as ``<path>: <message>`` with the
+    message truncated to ``HINT_MAX_LENGTH`` characters.  It is a heuristic: for
+    connection-keyed pipeline entries (where the driver is unknown) it can point at the
+    schema of another driver.
+    """
+    if not error.context:
+        return None
+    best = _most_specific(error)
+    message = best.message
+    if len(message) > HINT_MAX_LENGTH:
+        message = message[: HINT_MAX_LENGTH - 3] + "..."
+    location = format_schema_path(best.absolute_path)
+    return f"{location}: {message}" if location else message

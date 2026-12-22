@@ -1,0 +1,125 @@
+---
+# Job attributes added or changed between Zuul 11.2.0 and 15.1.0.
+- job:
+    name: base-15
+    parent: null
+    description: Base job using attributes new in Zuul 12-15.
+    variant-description: Base variant
+    pre-timeout: 600
+    timeout: 1800
+    post-timeout: 600
+    ansible-version: 11
+    type: regular
+    secret-exposure: redact
+    workspace-checkout: auto
+    dependency-only: false
+    preserve-home-paths:
+      - .cache/pip
+      - .config/foo.conf
+    attribute-control:
+      required-projects:
+        final: true
+      voting:
+        final: true
+      vars: {}
+    include-projects:
+      - org/project1
+      - type: name
+        name: org/project2
+      - type: regex
+        name: ^org/lib-.*$
+      - type: regex
+        name:
+          regex: ^org/old-.*$
+          negate: true
+      - type: change
+      - type: item
+    exclude-projects: org/unwanted
+    required-projects:
+      - org/project1
+      - name: org/project3
+        override-checkout: stable/1.0
+    roles:
+      zuul: org/roles
+    tags: smoke
+    files:
+      - ^src/.*$
+      - regex: ^docs/.*$
+        negate: true
+    irrelevant-files:
+      regex: ^README$
+    run: playbooks/base.yaml
+
+- job:
+    name: ansible-13
+    parent: base-15
+    ansible-version: "13"
+    workspace-checkout: true
+    preserve-home-paths: .ansible/collections
+    exclude-projects:
+      type: item
+
+- job:
+    name: initializer-job
+    type: initializer
+    secret-exposure: fail
+
+- job:
+    name: reporter-job
+    type: reporter
+    secret-exposure: ignore
+    workspace-checkout: false
+    deduplicate: auto
+
+- job:
+    name: build-debian-image
+    image-build-name: debian-bookworm
+    run: playbooks/build-image.yaml
+
+- job:
+    name: dependency-only-job
+    dependency-only: true
+    dependencies:
+      name: build-debian-image
+      soft: true
+
+- job:
+    name: override-tags-15
+    include-projects: !override
+      - org/project1
+    exclude-projects: !inherit org/project2
+    tags: !override smoke
+    requires: !inherit docker-image
+    failure-output: !override "^ERROR: .*$"
+
+- job:
+    name: inline-nodeset-alternatives
+    nodeset:
+      alternatives:
+        - fast-nodeset
+        - nodes:
+            name: controller
+            label: ubuntu-noble
+          groups:
+            name: ctrl
+            nodes: controller
+
+- job:
+    name: single-semaphore
+    semaphore:
+      name: shared
+      resources-first: true
+    host-vars:
+      controller:
+        some_var: 1
+    group-vars:
+      ctrl:
+        other_var: true
+    include-vars:
+      - name: vars.yaml
+        zuul-project: true
+        use-ref: false
+      - name: more-vars.yaml
+        project: org/config
+        required: false
+      - plain.yaml

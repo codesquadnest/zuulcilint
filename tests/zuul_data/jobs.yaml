@@ -134,9 +134,11 @@
     extra-vars: !override
       foo: bar
     host-vars: !inherit
-      foo: bar
+      foo:
+        bar: baz
     group-vars: !override
-      foo: bar
+      foo:
+        bar: baz
     failure-output: "*Error*"
     files: !override
       - "^foo.bar$"

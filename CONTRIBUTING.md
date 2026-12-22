@@ -141,10 +141,11 @@ python -m scripts.update_schema_descriptions
 python -m scripts.update_schema_descriptions --docs-dir ~/src/zuul
 ```
 
-By default the Zuul tag is taken from the schema title (`Zuul CI X.Y.Z`); the ref should match
-the Zuul version the schema targets, so pass `--zuul-ref` only when you are deliberately updating
-the schema to a different release. The output is plain text; Markdown output is possible future
-work. The network is only used by this script and is never touched by the test suite or CI.
+The schema currently targets Zuul 15.1.0. By default the Zuul tag is taken from the schema title
+(`Zuul CI X.Y.Z`); the ref should match the Zuul version the schema targets, so pass `--zuul-ref`
+only when you are deliberately updating the schema to a different release. The output is plain
+text; Markdown output is possible future work. The network is only used by this script and is
+never touched by the test suite or CI.
 
 A Claude agent skill could later wrap the script (for example to review the `--report` output),
 but the script itself stays the deterministic core.

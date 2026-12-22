@@ -1,0 +1,353 @@
+---
+# Regression set: a configuration written for Zuul 11.2.0 that validated with the 11.2.0
+# schema and is still valid in Zuul 15.1.0.  It must keep validating.
+- pragma:
+    implied-branch-matchers: false
+    implied-branches:
+      - master
+      - regex: ^stable/.*$
+
+- queue:
+    name: integrated
+    per-branch: false
+    allow-circular-dependencies: true
+    dependencies-by-topic: false
+
+- semaphore:
+    name: semaphore-foo
+    max: 1
+
+- nodeset:
+    name: ubuntu-jammy
+    nodes:
+      - name: controller
+        label: ubuntu-jammy
+      - name:
+          - compute1
+          - compute2
+        label: ubuntu-jammy
+    groups:
+      - name: computes
+        nodes:
+          - compute1
+          - compute2
+
+- nodeset:
+    name: single-node
+    nodes:
+      name: primary
+      label: ubuntu-jammy
+
+- nodeset:
+    name: any-ubuntu
+    alternatives:
+      - ubuntu-jammy
+      - single-node
+
+- secret:
+    name: site_logs
+    data:
+      username: zuul
+      password: !encrypted/pkcs1-oaep
+        - BFhtdnm8uXx7kn79RFL/zJywmzLkT1GY78P3bOtp4WghUFWobkifSu7ZpaV4NeO0s5YOb
+          Gr/f7I7oEPJw7hB/4xYyeLbKeEkMYMQTQ1QB3Ea5MZtg/6yM0EmUA1oo1DuK3ahy4nsSb
+
+- secret:
+    name: oidc_default
+    oidc:
+
+- job:
+    name: base
+    parent: null
+    abstract: true
+    description: The base job.
+    pre-run: playbooks/pre.yaml
+    run:
+      - name: playbooks/run.yaml
+        semaphores: semaphore-foo
+    post-run:
+      - name: playbooks/post.yaml
+        cleanup: true
+      - playbooks/post-logs.yaml
+    cleanup-run: playbooks/cleanup.yaml
+    secrets:
+      - site_logs
+      - name: logs
+        secret: site_logs
+        pass-to-parent: true
+    nodeset: ubuntu-jammy
+    timeout: 1800
+    post-timeout: 300
+    attempts: 3
+    ansible-split-streams: true
+    workspace-scheme: golang
+    deduplicate: true
+    match-on-config-updates: false
+    post-review: true
+    final: false
+    protected: false
+    hold-following-changes: false
+    success-message: OK
+    failure-message: NOT OK
+    success-url: https://example.com/ok
+    failure-url: https://example.com/nok
+
+- job:
+    name: tox
+    parent: base
+    intermediate: true
+    abstract: true
+    voting: false
+    branches:
+      - master
+      - regex: ^stable/.*$
+        negate: false
+    files:
+      - ^setup.py$
+      - ^tox.ini$
+    irrelevant-files: ^doc/.*$
+    failure-output:
+      - "^FAILED"
+    semaphore: semaphore-foo
+    semaphores:
+      - name: semaphore-foo
+        resources-first: false
+    required-projects:
+      - name: org/lib
+        override-checkout: master
+      - org/other
+    roles:
+      - zuul: org/roles
+      - galaxy: some.role
+        name: role
+    dependencies:
+      - name: build-image
+        soft: true
+      - lint
+    provides: tox-results
+    requires:
+      - docker-image
+    tags:
+      - python
+    allowed-projects:
+      - org/project
+    override-checkout: stable/1.0
+    vars:
+      tox_envlist: py312
+      nested:
+        key: value
+    extra-vars:
+      debug_mode: true
+    host-vars:
+      controller:
+        role: primary
+    group-vars:
+      computes:
+        role: secondary
+    include-vars:
+      - name: vars.yaml
+        project: org/config
+        required: true
+      - name: zuul-vars.yaml
+        zuul-project: true
+        use-ref: true
+    nodeset:
+      nodes:
+        - name: test-node
+          label: ubuntu-jammy
+
+- pipeline:
+    name: check
+    description: Newly uploaded patchsets enter this pipeline.
+    manager: independent
+    precedence: low
+    post-review: false
+    allow-other-connections: true
+    dequeue-on-new-patchset: true
+    ignore-dependencies: false
+    success-message: Build succeeded.
+    failure-message: Build failed.
+    start-message: Starting {pipeline.name} jobs.
+    enqueue-message: Enqueued
+    merge-conflict-message: Merge failed.
+    no-jobs-message: No jobs.
+    dequeue-message: Build canceled.
+    footer-message: Footer
+    require:
+      gerrit:
+        open: true
+        current-patchset: true
+        status: NEW
+        wip: false
+      github:
+        open: true
+        label: approved
+        status: zuul:check:success
+    reject:
+      gerrit:
+        approval:
+          - Verified: [-1, -2]
+            username: jenkins
+            newer-than: 48h
+      github:
+        review:
+          - type: request_changes
+        draft: true
+    trigger:
+      gerrit:
+        - event: patchset-created
+          branch: ^master$
+        - event: comment-added
+          comment: (?i)^(Patch Set [0-9]+:)?( [\w\\+-]*)*(\n\n)?\s*recheck
+          username:
+            - ^zuul$
+          email: ^.*@example\.org$
+          approval:
+            - Workflow: 1
+        - event: change-restored
+        - event: ref-updated
+          ref: ^refs/tags/.*$
+          ignore-deletes: true
+        - event: hashtags-changed
+          added: ready
+          removed:
+            - regex: ^wip$
+      github:
+        - event: pull_request
+          action:
+            - opened
+            - changed
+            - reopened
+        - event: pull_request
+          action: comment
+          comment: (?i)^\s*recheck\s*$
+        - event: pull_request_review
+          action: submitted
+          state: approved
+        - event: check_run
+          action: rerequested
+          check: .*/check:.*
+        - event: push
+          ref: ^refs/heads/master$
+          require:
+            status: zuul:check:success
+          reject:
+            label: do-not-merge
+    enqueue:
+      github:
+        status: pending
+        comment: false
+    start:
+      gerrit:
+        Verified: 0
+      github:
+        status: pending
+        check: in_progress
+    success:
+      gerrit:
+        Verified: 1
+        submit: false
+        comment: true
+      github:
+        status: success
+        review: approve
+        review-body: Looks good
+        label:
+          - tested
+      mqtt:
+        topic: zuul/{pipeline}/{project}
+        qos: 2
+        include-returned-data: true
+    failure:
+      gerrit:
+        Verified: -1
+      github:
+        status: failure
+        unlabel:
+          - tested
+    merge-conflict:
+      gerrit:
+        Verified: -1
+    config-error:
+      gerrit:
+        Verified: -1
+    no-jobs:
+      gerrit:
+        Verified: 0
+    dequeue:
+      github: {}
+    disabled:
+      gerrit:
+        comment: false
+
+- pipeline:
+    name: gate
+    manager: dependent
+    precedence: high
+    supercedes:
+      - check
+    window: 20
+    window-floor: 3
+    window-ceiling: null
+    window-increase-type: linear
+    window-decrease-factor: 2
+    disable-after-consecutive-failures: 3
+    trigger:
+      gerrit:
+        - event: comment-added
+          approval:
+            - Workflow: 1
+          require:
+            approval:
+              - Verified: [1, 2]
+                username: zuul
+      zuul:
+        - event: parent-change-enqueued
+          pipeline: gate
+        - event: project-change-merged
+    success:
+      gerrit:
+        Verified: 2
+        submit: true
+
+- pipeline:
+    name: periodic
+    manager: independent
+    trigger:
+      timer:
+        - time: "0 2 * * *"
+        - time: "*/30 * * * * 15"
+
+- project-template:
+    name: python-jobs
+    check:
+      jobs:
+        - tox
+    gate:
+      jobs:
+        - tox:
+            voting: true
+
+- project:
+    name: org/project
+    templates:
+      - python-jobs
+    default-branch: master
+    merge-mode: squash-merge
+    queue: integrated
+    vars:
+      project_var: 1
+    check:
+      debug: true
+      fail-fast: true
+      jobs:
+        - tox
+        - tox:
+            branches: ^stable/.*$
+        - lint
+    gate:
+      jobs:
+        - tox
+    periodic:
+      jobs:
+        - name-only-job

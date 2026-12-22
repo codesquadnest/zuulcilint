@@ -1,0 +1,102 @@
+---
+# Project, project-template, queue, nodeset, pragma and secret features of Zuul 15.1.0.
+- pragma:
+    implied-branch-matchers: true
+    implied-branches: master
+
+- queue:
+    name: integrated
+    type: branch-assigned
+    allow-circular-dependencies: true
+    dependencies-by-topic: true
+
+- queue:
+    name: legacy
+    per-branch: true
+
+- nodeset:
+    name: multi-name
+    nodes:
+      - name: [controller, primary]
+        label: ubuntu-noble
+      - name: compute1
+        label: ubuntu-noble
+    groups:
+      name: computes
+      nodes: compute1
+
+- nodeset:
+    name: fast-nodeset
+    alternatives:
+      - multi-name
+      - nodes:
+          name: fallback
+          label: ubuntu-jammy
+
+- semaphore:
+    name: shared
+    max: 2
+
+- secret:
+    name: oidc_token
+    oidc:
+      ttl: 600
+
+- project-template:
+    name: python-jobs
+    description: Python jobs.
+    queue: integrated
+    vars:
+      python_version: "3.12"
+    check:
+      fail-fast: true
+      jobs:
+        - tox-py312
+        - tox-linters:
+            voting: false
+    gate: {}
+
+- project:
+    name: org/project
+    description: A project using Zuul 15 features.
+    branches:
+      - regex: ^stable/.*$
+        negate: true
+    merge-mode: rebase-first-parent
+    default-branch: main
+    templates:
+      - python-jobs
+    on-demand:
+      parameters:
+        - name: target_cluster
+          description: Which cluster to deploy to
+          type: selection
+          values: [dev, staging, prod]
+          default: dev
+          required: true
+        - name: run_slow
+          type: bool
+          default: false
+        - name: components
+          type: multiple-selection
+          values: [api, worker, 3, 1.5]
+          default: [api, worker]
+      jobs:
+        - deploy-app
+    check:
+      debug: true
+      fail-fast: false
+      jobs:
+        - base-15:
+            dependency-only: false
+            include-projects:
+              type: change
+            type: regular
+    gate:
+      jobs:
+        - base-15
+
+- project:
+    branches: master
+    check:
+      fail-fast: true
