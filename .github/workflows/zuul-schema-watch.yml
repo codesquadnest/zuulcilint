@@ -1,0 +1,58 @@
+---
+name: Zuul schema watch
+"on":
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Compare the schema with the latest Zuul release
+        id: check
+        run: |
+          set +e
+          python -m scripts.check_zuul_release | tee result.txt
+          echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+      - name: Fail on errors
+        if: steps.check.outputs.status == '2'
+        run: exit 1
+      - name: Open an issue for a new Zuul release
+        if: steps.check.outputs.status == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(sed -n 's/.*Zuul \([0-9.]*\) is available.*/\1/p' result.txt)
+          title="Zuul ${latest} released: review the schema"
+          existing=$(gh issue list --state all --search "\"${title}\" in:title" \
+            --json title --jq "[.[] | select(.title == \"${title}\")] | length")
+          if [ "$existing" != "0" ]; then
+            echo "Issue already exists: ${title}"
+            exit 0
+          fi
+          compare=$(tail -n 1 result.txt)
+          cat > body.md <<BODY
+          A newer Zuul release is available. The bundled schema still targets an older one.
+
+          $(head -n 1 result.txt)
+
+          What changed upstream: ${compare}
+
+          Suggested steps:
+          1. Read the diff of \`zuul/configloader.py\` and the \`doc/source/config\` docs between the two tags.
+          2. Update \`zuulcilint/zuul-schema.json\` (new attributes, removed attributes, new drivers).
+          3. Run \`python -m scripts.update_schema_descriptions --zuul-ref ${latest}\` to sync the descriptions.
+          4. Check the result against the Zuul test fixtures and real configs, then release.
+
+          Opened automatically by the "Zuul schema watch" workflow.
+          BODY
+          gh issue create --title "${title}" --body-file body.md

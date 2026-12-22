@@ -22,6 +22,11 @@ Driver-specific attributes of `section` and `provider` (for example `region` or
 
 ### Schema version / upgrading
 
+A weekly workflow (`.github/workflows/zuul-schema-watch.yml`) compares the Zuul version
+named in the schema title with the latest stable `zuul` release on PyPI and opens an
+issue when a newer one exists. You can run the same check locally with
+`python -m scripts.check_zuul_release`.
+
 zuulcilint 1.4.0 and earlier bundled a schema for Zuul 11.2.0. The Zuul 15.1.0 schema
 follows Zuul's own configuration loader more closely, so some configurations that
 passed before are now reported. Each of these is also rejected by Zuul 15.1.0:
