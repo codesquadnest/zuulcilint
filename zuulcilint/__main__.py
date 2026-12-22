@@ -64,15 +64,22 @@ def lint(file_path: str, schema: dict, findings: list | None = None) -> int:
                     print(f"File: {file_path}")
                     print(f"Message: {e.message}")
                     print(f"Path: {list(e.path)}")
-                    print(f"Schema Path: {list(e.schema_path)}\n")
+                    print(f"Schema Path: {list(e.schema_path)}")
+                    hint = zuul_utils.schema_error_hint(e)
+                    if hint:
+                        print(f"Hint: {hint}")
+                    print()
                     errors += 1
                     if findings is not None:
-                        findings.append({
+                        finding = {
                             "file": str(file_path),
                             "rule": "schema",
                             "message": e.message,
                             "path": list(e.path),
-                        })
+                        }
+                        if hint:
+                            finding["hint"] = hint
+                        findings.append(finding)
             except yaml.YAMLError as e:
                 print(f"YAML Parse Error: {e}")
                 errors += 1
