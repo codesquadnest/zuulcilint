@@ -93,7 +93,7 @@ builtins-ignorelist = ["id"]
 [tool.tox]
 legacy_tox_ini = """
     [tox]
-    envlist = py{310,311,312,313}, lint, pre-commit
+    envlist = py{310,311,312,313,314}, lint, pre-commit
     skipsdist = True
     skip_missing_interpreters = True
 
