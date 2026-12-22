@@ -16,6 +16,7 @@ compare link are printed), 2 on errors.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import sys
@@ -33,7 +34,11 @@ TIMEOUT = 30
 
 def schema_zuul_version(schema: Path) -> str:
     """Return the Zuul version named in the schema title."""
-    title = json.loads(schema.read_text(encoding="utf-8")).get("title", "")
+    data = json.loads(schema.read_text(encoding="utf-8"))
+    title = data.get("title") if isinstance(data, dict) else None
+    if not isinstance(title, str):
+        msg = f"{schema}: the schema must be an object with a string 'title'"
+        raise ValueError(msg)  # noqa: TRY004
     match = TITLE_VERSION.search(title)
     if not match:
         msg = f"no 'Zuul CI <version>' found in the schema title: {title!r}"
@@ -76,8 +81,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         current = schema_zuul_version(args.schema)
+        if args.latest is not None and not STABLE_VERSION.match(args.latest):
+            msg = f"--latest must be a stable dotted version, got {args.latest!r}"
+            raise ValueError(msg)  # noqa: TRY301
         latest = args.latest or latest_stable(fetch_pypi_versions())
-    except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if latest is None or not is_newer(latest, current):

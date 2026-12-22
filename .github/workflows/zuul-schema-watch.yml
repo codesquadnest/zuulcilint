@@ -9,6 +9,10 @@ permissions:
   contents: read
   issues: write
 
+concurrency:
+  group: zuul-schema-watch
+  cancel-in-progress: false
+
 jobs:
   watch:
     runs-on: ubuntu-latest
@@ -32,6 +36,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           latest=$(sed -n 's/.*Zuul \([0-9.]*\) is available.*/\1/p' result.txt)
+          if [ -z "$latest" ]; then
+            echo "Could not read the new Zuul version from result.txt" >&2
+            exit 1
+          fi
           title="Zuul ${latest} released: review the schema"
           existing=$(gh issue list --state all --search "\"${title}\" in:title" \
             --json title --jq "[.[] | select(.title == \"${title}\")] | length")

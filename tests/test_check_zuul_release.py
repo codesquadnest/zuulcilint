@@ -1,5 +1,6 @@
 """Tests for scripts/check_zuul_release.py."""
 
+import http.client
 import json
 
 import pytest
@@ -61,4 +62,34 @@ def test_main_error_on_bad_schema(tmp_path, capsys):
     """A bad schema gives exit 2."""
     path = _schema(tmp_path, "nothing")
     assert czr.main(["--schema", str(path), "--latest", "16.0.0"]) == ERROR_STATUS
+    assert "error:" in capsys.readouterr().err
+
+
+def test_non_object_schema_and_non_string_title_are_errors(tmp_path):
+    """Unexpected schema shapes raise ValueError, not AttributeError or TypeError."""
+    for content in ("[]", '{"title": null}'):
+        path = tmp_path / "s.json"
+        path.write_text(content)
+        with pytest.raises(ValueError, match="string 'title'"):
+            czr.schema_zuul_version(path)
+
+
+def test_main_rejects_prerelease_override(tmp_path, capsys):
+    """An invalid --latest gives the error status, not the newer-release status."""
+    path = _schema(tmp_path, "schema for Zuul CI 15.1.0 files")
+    assert czr.main(["--schema", str(path), "--latest", "16.0.0rc1"]) == ERROR_STATUS
+    assert "--latest" in capsys.readouterr().err
+
+
+def test_main_incomplete_pypi_response_is_an_error(tmp_path, monkeypatch, capsys):
+    """A truncated HTTP response gives the error status."""
+    path = _schema(tmp_path, "schema for Zuul CI 15.1.0 files")
+
+    partial = b""
+
+    def truncated():
+        raise http.client.IncompleteRead(partial)
+
+    monkeypatch.setattr(czr, "fetch_pypi_versions", truncated)
+    assert czr.main(["--schema", str(path)]) == ERROR_STATUS
     assert "error:" in capsys.readouterr().err
