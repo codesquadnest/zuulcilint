@@ -8,13 +8,13 @@ name: upload test release to testPyPI
 jobs:
   testpypi-publish:
     name: upload test release to testPyPI
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     environment: pre-release
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: "3.13"
       - name: Install Poetry
         run: pip install poetry
       - name: Install dependencies
