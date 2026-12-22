@@ -85,6 +85,27 @@ def test_cli_reports_no_schema_errors_for_valid_fixtures(directory: str):
 
 
 VALID_CASES = {
+    "pipeline-window-for-independent": """
+        - pipeline:
+            name: check
+            manager: independent
+            window: 20
+            window-increase-factor: 2
+            trigger:
+              gerrit:
+                event: patchset-created
+        """,
+    "job-intermediate-false-without-abstract": """
+        - job:
+            name: j
+            intermediate: false
+        """,
+    "job-intermediate-with-abstract": """
+        - job:
+            name: j
+            intermediate: true
+            abstract: true
+        """,
     "project-pipeline-without-jobs": """
         - project:
             check:
@@ -99,6 +120,8 @@ VALID_CASES = {
             branches: master
             check: {jobs: [foo]}
         """,
+    # Zuul wraps the trigger *value* in vs.Required(), which does not make the key required;
+    # Zuul's own layouts/parameterized-builds.yaml defines a pipeline without a trigger.
     "pipeline-without-trigger": """
         - pipeline:
             name: manual
@@ -196,6 +219,7 @@ JOB = "- job: {name: j, "
 INVALID_CASES = {
     # top level
     "unknown-top-level-key": "- jobs: {name: foo}",
+    "empty-item": "- {}",
     "two-top-level-keys": "- {job: {name: a}, nodeset: {name: b, nodes: []}}",
     "tenant-is-not-zuul-d": "- tenant: {name: t, source: {}}",
     "authorization-rule-is-not-zuul-d": "- authorization-rule: {name: r, conditions: []}",
@@ -233,6 +257,7 @@ INVALID_CASES = {
         JOB + "include-vars: [{name: v.yaml, project: p, zuul-project: true}]}"
     ),
     "job-intermediate-not-abstract": JOB + "intermediate: true}",
+    "job-intermediate-abstract-false": JOB + "intermediate: true, abstract: false}",
     # nodeset
     "nodeset-node-label-missing": "- nodeset: {name: n, nodes: [{name: a}]}",
     "nodeset-node-name-localhost": "- nodeset: {name: n, nodes: [{name: localhost, label: l}]}",
@@ -260,6 +285,10 @@ INVALID_CASES = {
     # project / project-template
     "project-merge-mode-unknown": "- project: {merge-mode: fast-forward}",
     "project-pipeline-unknown-key": "- project: {check: {jobs: [a], window: 1}}",
+    "project-job-variant-with-name": "- project: {check: {jobs: [{j: {name: k}}]}}",
+    "project-template-job-variant-with-name": (
+        "- project-template: {name: t, check: {jobs: [{j: {name: j}}]}}"
+    ),
     "project-job-list-null-variant": "- project: {check: {jobs: [{a: null}]}}",
     # Zuul's voluptuous schema accepts a string here, but parseJobList then fails on it.
     "project-job-list-string-variant": "- project: {check: {jobs: [{a: b}]}}",
@@ -279,7 +308,6 @@ INVALID_CASES = {
     "pipeline-precedence-unknown": PIPE + "precedence: urgent}",
     "pipeline-precedence-number-not-allowed": PIPE + "precedence: 150}",
     "pipeline-allow-parameters-string": PIPE + "allow-parameters: yes-please}",
-    "pipeline-window-for-independent": PIPE + "window-increase-factor: 2}",
     "pipeline-window-floor-zero": DEP_PIPE + "window-floor: 0}",
     "pipeline-window-decrease-type-unknown": DEP_PIPE + "window-decrease-type: random}",
     "pipeline-disable-after-zero": PIPE + "disable-after-consecutive-failures: 0}",
@@ -337,3 +365,18 @@ INVALID_CASES = {
 def test_invalid_cases(document: str):
     """Each case breaks one Zuul rule and must be rejected."""
     assert _errors(document) != []
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        ("- jbo: {name: x}", "'jbo' is not one of"),
+        ("- {job: {name: a}, nodeset: {name: b, nodes: []}}", "has too many properties"),
+        ("- {}", "should be non-empty"),
+    ],
+)
+def test_top_level_item_reports_one_error(document: str, expected: str):
+    """A malformed top-level item yields a single, readable error."""
+    errors = _errors(document)
+    assert len(errors) == 1
+    assert expected in errors[0].message

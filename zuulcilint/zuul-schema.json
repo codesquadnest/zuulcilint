@@ -7,50 +7,6 @@
     "additionalProperties": false,
     "items": {
         "type": "object",
-        "oneOf": [
-            {
-                "required": ["nodeset"]
-            },
-            {
-                "required": ["job"]
-            },
-            {
-                "required": ["pragma"]
-            },
-            {
-                "required": ["project"]
-            },
-            {
-                "required": ["pipeline"]
-            },
-            {
-                "required": ["project-template"]
-            },
-            {
-                "required": ["queue"]
-            },
-            {
-                "required": ["secret"]
-            },
-            {
-                "required": ["semaphore"]
-            },
-            {
-                "required": ["image"]
-            },
-            {
-                "required": ["flavor"]
-            },
-            {
-                "required": ["label"]
-            },
-            {
-                "required": ["section"]
-            },
-            {
-                "required": ["provider"]
-            }
-        ],
         "properties": {
             "nodeset": {
                 "type": "object",
@@ -109,7 +65,11 @@
                 "$ref": "#/definitions/provider"
             }
         },
-        "additionalProperties": false
+        "minProperties": 1,
+        "maxProperties": 1,
+        "propertyNames": {
+            "enum": ["nodeset", "job", "pragma", "project", "pipeline", "project-template", "queue", "secret", "semaphore", "image", "flavor", "label", "section", "provider"]
+        }
     },
     "definitions": {
         "anonymous-job": {
@@ -916,25 +876,19 @@
                     "examples": ["https://zuul-ci.org/docs/zuul/15.1.0/config/job.html#attr-job.workspace-scheme"]
                 }
             },
-            "dependentRequired": {
-                "intermediate": ["abstract"]
-            },
             "allOf": [
                 {
                     "if": {
                         "properties": {
                             "intermediate": { "const": true }
-                        }
+                        },
+                        "required": ["intermediate"]
                     },
                     "then": {
                         "properties": {
                             "abstract": { "const": true }
-                        }
-                    },
-                    "else": {
-                        "properties": {
-                            "abstract": { "type": "boolean" }
-                        }
+                        },
+                        "required": ["abstract"]
                     }
                 }
             ]
@@ -1335,36 +1289,6 @@
                     "title": "pipeline.window-decrease-factor",
                     "description": "Dependent pipeline managers only. The value to be subtracted or divided against the previous window value to determine the new window after unsuccessful change merges.",
                     "minimum": 1
-                }
-            },
-            "if": {
-                "anyOf": [
-                    {
-                        "required": ["window"]
-                    },
-                    {
-                        "required": ["window-floor"]
-                    },
-                    {
-                        "required": ["window-ceiling"]
-                    },
-                    {
-                        "required": ["window-increase-type"]
-                    },
-                    {
-                        "required": ["window-decrease-factor"]
-                    },
-                    {
-                        "required": ["window-increase-factor"]
-                    },
-                    {
-                        "required": ["window-decrease-type"]
-                    }
-                ]
-            },
-            "then": {
-                "properties": {
-                    "manager": { "const": "dependent" }
                 }
             },
             "additionalProperties": false
@@ -2463,7 +2387,8 @@
                                 "maxProperties": 1,
                                 "additionalProperties": {
                                     "type": "object",
-                                    "$ref": "#/definitions/anonymous-job"
+                                    "$ref": "#/definitions/anonymous-job",
+                                    "properties": { "name": false }
                                 }
                             }
                         ]
