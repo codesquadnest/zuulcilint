@@ -1393,11 +1393,8 @@
                     }
                 },
                 {
-                    "properties": {
-                        "branches": false,
-                        "templates": false,
-                        "default-branch": false,
-                        "merge-mode": false
+                    "propertyNames": {
+                        "not": { "enum": ["branches", "templates", "default-branch", "merge-mode"] }
                     }
                 },
                 { "$ref": "#/definitions/project" }
@@ -2388,7 +2385,7 @@
                                 "additionalProperties": {
                                     "type": "object",
                                     "$ref": "#/definitions/anonymous-job",
-                                    "properties": { "name": false }
+                                    "propertyNames": { "not": { "const": "name" } }
                                 }
                             }
                         ]
@@ -3727,9 +3724,9 @@
                     },
                     "title": "provider.labels",
                     "description": "A list of Label objects available to this provider."
-                },
-                "flavors": false
+                }
             },
+            "propertyNames": { "not": { "const": "flavors" } },
             "additionalProperties": true
         }
     }

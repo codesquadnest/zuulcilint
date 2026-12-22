@@ -20,6 +20,7 @@ import yaml
 from jsonschema import Draft201909Validator
 
 import zuulcilint.__main__  # noqa: F401  (registers the !encrypted, !override and !inherit tags)
+from zuulcilint.__main__ import main
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SCHEMA_PATH = ROOT.parent / "zuulcilint" / "zuul-schema.json"
@@ -380,3 +381,27 @@ def test_top_level_item_reports_one_error(document: str, expected: str):
     errors = _errors(document)
     assert len(errors) == 1
     assert expected in errors[0].message
+
+
+@pytest.mark.parametrize(
+    ("content", "key"),
+    [
+        (
+            "---\n- project:\n    check:\n      jobs:\n        - foo:\n            name: foo\n",
+            "name",
+        ),
+        ("---\n- project-template:\n    name: t\n    merge-mode: squash-merge\n", "merge-mode"),
+        ("---\n- provider:\n    name: p\n    section: s\n    flavors: []\n", "flavors"),
+    ],
+)
+def test_forbidden_key_errors_name_the_key(tmp_path, capsys, content, key):
+    """Forbidden keys are named in the error, not reported as 'False schema does not allow'."""
+    path = tmp_path / "zuul.yaml"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path)])
+    assert exc_info.value.code == 1
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert f"'{key}'" in output
+    assert "False schema" not in output

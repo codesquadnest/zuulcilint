@@ -66,7 +66,7 @@ def test_format_schema_path(path: list, expected: str):
         ),
         (
             "- project: {check: {jobs: [{j: {name: k}}]}}",
-            "project.check.jobs[0].j: False schema does not allow 'k'",
+            "project.check.jobs[0].j: 'name' should not be valid under {'const': 'name'}",
         ),
     ],
 )
