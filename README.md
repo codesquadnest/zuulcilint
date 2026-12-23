@@ -151,8 +151,9 @@ poetry run zuulcilint --check-playbook-paths zuul.d/
 poetry run zuulcilint --warnings-as-errors zuul.d/
 ```
 
-The exit code is non-zero when errors are found, or when a path given on the
-command line does not exist (so a typo in a CI command cannot pass silently). See
+The exit code is non-zero when errors are found. A path given on the command line
+that does not exist is reported as a warning and the other paths are still linted;
+the run fails if none of the given paths exists, or with `--warnings-as-errors`. See
 [docs/configuration.md](docs/configuration.md) for the optional configuration
 file (rule severities, include/exclude globs, ...).
 
@@ -176,7 +177,7 @@ omitted, the format is inferred from the file extension (`.json`, `.yaml`,
 }
 ```
 
-Each finding has `file`, `rule` (`schema`, `yaml-syntax`, `file-extension`, a
+Each finding has `file`, `rule` (`schema`, `yaml-syntax`, `file-extension`, `path`, a
 configurable rule name, or one of the run-stopping errors below), `message` and
 `severity`; schema errors also carry the `path` inside the document. When a schema
 error comes from a choice between alternatives (`anyOf`/`oneOf`, reported as "... is
@@ -198,8 +199,8 @@ A report is also written when the run stops early, so tools always get a
 parseable result and an `--output-file` left by an earlier run is overwritten.
 Such a report has `"passed": false` and lists the errors found so far plus the
 one that stopped the run, at `error` severity: `yaml-syntax` (a file that cannot
-be parsed), `config` (an invalid or missing configuration file), `path` (a path
-given on the command line that does not exist) or `schema-file` (a missing or
+be parsed), `config` (an invalid or missing configuration file), `path` (none of
+the paths given on the command line exists, or one cannot be accessed) or `schema-file` (a missing or
 invalid `--schema` file) or `schema` (a data file that is not a Zuul
 configuration). The exit status is 1 and the message is still printed
 on stderr.
@@ -213,6 +214,7 @@ run, or tune them per rule in the [configuration file](docs/configuration.md).
 | Warning | Rule | Rationale |
 |---------|------|-----------|
 | File extension | n/a | Zuul files should use the `.yaml` extension. A `.yml` file is reported and **skipped entirely**: it is not validated against the schema and no rule checks run on it. |
+| Missing path | n/a | A path given on the command line does not exist, for example a typo or an optional directory. It is skipped and the other paths are linted. If none of the given paths exists, the run fails instead. |
 | Duplicate job | `check-duplicated-jobs` | The same job name is defined in more than one scanned file. Zuul merges job variants by name, so an accidental duplicate can silently change job behavior depending on file order. |
 | Inexistent nodeset | `check-inexistent-nodesets` | A job references a nodeset (or node) that is not defined in the scanned files. Zuul rejects the configuration when it loads it. Only nodesets referenced by name are checked: a nodeset written inline in the job (a mapping with `nodes`) is not a reference (named `alternatives` of an inline nodeset are). Node names also count as known nodesets, so the check is deliberately lenient. It may be a false positive if the nodeset is defined in another repository or in the Zuul tenant config. |
 | Inexistent secret | `check-inexistent-secrets` | A job's `secrets` entry (a string, or the `secret` key of a dict entry) references a secret that is not defined in the scanned files. Zuul requires a job's secrets to be defined in the same project, so this usually means a typo. It may be a false positive if only part of the project's Zuul configuration is scanned (for example, secrets kept in a file excluded from the run, or in a `.yml` file, which is skipped). Set the rule to `disable` in the configuration file to opt out. |

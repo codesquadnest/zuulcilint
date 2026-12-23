@@ -162,6 +162,39 @@ def _jobs_by_file(zuul_yaml_files: list[pathlib.Path]) -> dict[pathlib.Path, lis
     }
 
 
+def _check_paths(files: list[str]) -> list[str]:
+    """Return the given paths that do not exist, without duplicates.
+
+    Raises
+    ------
+        LintAbortError: If none of the paths exists, or one cannot be accessed.
+
+    """
+    missing = []
+    findings = []
+    for file in dict.fromkeys(files):
+        # Not Path.exists(): it can report an unreadable path as missing.
+        try:
+            pathlib.Path(file).stat()
+        except (FileNotFoundError, NotADirectoryError):  # noqa: PERF203 -- per-path result
+            missing.append(file)
+        except OSError as exc:
+            message = f"error: cannot access path: {file} ({exc.strerror})"
+            findings.append({"file": file, "rule": "path", "message": message})
+
+    if findings or len(missing) == len(set(files)):
+        for file in missing:
+            message = f"error: path does not exist: {file}"
+            findings.append({"file": file, "rule": "path", "message": message})
+        for finding in findings:
+            print(finding["message"], file=sys.stderr)
+        raise zuul_utils.LintAbortError(findings)
+
+    for file in missing:
+        print(f"Skipping {file}: path does not exist")
+    return missing
+
+
 def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
     """Get all Zuul YAML/YML files from the specified file(s) or path(s).
 
@@ -174,15 +207,6 @@ def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
         A list of Zuul YAML/YML files.
 
     """
-    missing = [file for file in files if not pathlib.Path(file).exists()]
-    if missing:
-        findings = []
-        for file in missing:
-            message = f"error: path does not exist: {file}"
-            print(message, file=sys.stderr)
-            findings.append({"file": file, "rule": "path", "message": message})
-        raise zuul_utils.LintAbortError(findings)
-
     zuul_yaml_files = defaultdict(list)
     for file in files:
         for file_type, paths in zuul_utils.get_zuul_yaml_files(pathlib.Path(file)).items():
@@ -286,6 +310,7 @@ def print_warnings(
 
     """
     n_bad_yaml = len(results["bad_yaml_files"])
+    n_missing_paths = len(results["missing_paths"])
 
     # Only include rule findings configured at "warning" severity.
     n_duplicate_jobs = (
@@ -317,6 +342,7 @@ def print_warnings(
 
     n_total = (
         n_bad_yaml
+        + n_missing_paths
         + n_duplicate_jobs
         + n_nodeset
         + n_secret
@@ -339,6 +365,14 @@ def print_warnings(
         )
         for file_path in results["bad_yaml_files"]:
             print(f"{file_path}")
+
+    _print_findings(
+        "Missing path",
+        "paths that do not exist",
+        results["missing_paths"],
+        n_missing_paths,
+        severity,
+    )
 
     if n_duplicate_jobs:
         zuul_utils.print_bold(f"Duplicate job {severity.value}s:", severity)
@@ -407,11 +441,14 @@ def _build_extra_message(
     counts: dict[str, int],
     severities: dict[str, str],
     n_bad_yaml: int,
+    n_missing_paths: int,
 ) -> str:
     """Build the warnings-as-errors detail message appended to the failure summary."""
     extra_msg = ""
     if n_bad_yaml:
         extra_msg += f"\nFile extension errors: {n_bad_yaml}"
+    if n_missing_paths:
+        extra_msg += f"\nMissing path errors: {n_missing_paths}"
     if severities["check-duplicated-jobs"] == "warning" and counts["check-duplicated-jobs"]:
         extra_msg += f"\nDuplicated jobs errors: {counts['check-duplicated-jobs']}"
     if severities["check-inexistent-nodesets"] == "warning" and counts["check-inexistent-nodesets"]:
@@ -484,17 +521,20 @@ def print_results(
     counts = _rule_counts(results)
     n_yaml_errors = results["yaml_schema_errors"]
     n_bad_yaml = len(results["bad_yaml_files"])
+    n_missing_paths = len(results["missing_paths"])
 
-    # Findings at "error" severity contribute to the error count; "warning"
-    # severity (plus bad_yaml_files, which is always a warning) to the warning count.
+    # Findings at "error" severity contribute to the error count; "warning" severity (plus
+    # bad_yaml_files and missing_paths, which are always warnings) to the warning count.
     total_errs = n_yaml_errors + _count_at_severity(counts, severities, "error")
-    total_warnings = n_bad_yaml + _count_at_severity(counts, severities, "warning")
+    total_warnings = (
+        n_bad_yaml + n_missing_paths + _count_at_severity(counts, severities, "warning")
+    )
 
     extra_msg = ""
     # --warnings-as-errors flag has higher precedence than --ignore-warnings.
     if warnings_as_errors:
         total_errs += total_warnings
-        extra_msg = _build_extra_message(counts, severities, n_bad_yaml)
+        extra_msg = _build_extra_message(counts, severities, n_bad_yaml, n_missing_paths)
         print_warnings(results=results, rule_severities=rule_severities, severity=MsgSeverity.ERROR)
     elif not ignore_warnings:
         print_warnings(results=results, rule_severities=rule_severities)
@@ -736,12 +776,16 @@ def main(argv: list[str] | None = None):
         human_stream = sys.stderr
     # Schema/YAML errors found so far, reported too if the run stops early.
     schema_findings: list[dict] = []
+    # Missing paths, with their severity, for the same purpose.
+    path_findings: list[dict] = []
     with contextlib.redirect_stdout(human_stream):
         try:
-            _run(args, report_stream, schema_findings)
+            _run(args, report_stream, schema_findings, path_findings)
         except zuul_utils.LintAbortError as exc:
             if args.output_format != "text":
-                report = zuul_report.build_abort_report(schema_findings, exc.findings)
+                report = zuul_report.build_abort_report(
+                    schema_findings, exc.findings, path_findings,
+                )
                 _write_report(report, args, report_stream)
             raise
 
@@ -761,12 +805,17 @@ def _config_file_for_report(config_path: str | None) -> str | None:
     return str(path) if path is not None else None
 
 
-def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -> None:
+def _run(
+    args: argparse.Namespace,
+    report_stream,
+    schema_findings: list[dict],
+    path_findings: list[dict],
+) -> None:
     """Run the linter for parsed arguments; exits via print_results().
 
     Raises
     ------
-        LintAbortError: If the run stops early (bad config, missing path, unparsable YAML).
+        LintAbortError: If the run stops early (bad config, no usable path, unparsable YAML).
 
     """
     try:
@@ -783,7 +832,16 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
     effective_wae: bool = args.warnings_as_errors or config.get("warnings-as-errors", False)
 
     schema = zuul_utils.get_zuul_schema(schema_file=args.schema)
-    all_zuul_yaml_files = get_all_zuul_yaml_files(args.file)
+    missing_paths = _check_paths(args.file)
+    if effective_wae or not args.ignore_warnings:
+        severity = "error" if effective_wae else "warning"
+        path_findings.extend(
+            {**finding, "severity": severity}
+            for finding in zuul_report.missing_path_findings(missing_paths)
+        )
+    all_zuul_yaml_files = get_all_zuul_yaml_files(
+        [file for file in args.file if file not in missing_paths],
+    )
 
     # Apply include/exclude glob filters from config (repo-relative POSIX paths).
     include_pats: list[str] = config.get("include", [])
@@ -805,6 +863,7 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
     results = {
         "yaml_schema_errors": 0,
         "bad_yaml_files": zuul_bad_yaml,
+        "missing_paths": missing_paths,
         "duplicated_jobs": [],
         "inexistent_nodesets": [],
         "inexistent_secrets": [],

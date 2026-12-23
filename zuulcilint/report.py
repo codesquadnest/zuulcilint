@@ -47,6 +47,14 @@ def _rule_entry(rule: str, prefix: str, item: Finding | str) -> dict:
     return entry
 
 
+def missing_path_findings(paths: list[str]) -> list[dict]:
+    """Build a report entry, without severity, for each missing command-line path."""
+    return [
+        {"file": path, "rule": "path", "message": f"path does not exist: {path}"}
+        for path in paths
+    ]
+
+
 def build_report(
     results: dict,
     schema_findings: list[dict],
@@ -80,6 +88,7 @@ def build_report(
         }
         for path in results["bad_yaml_files"]
     ]
+    warnings.extend(missing_path_findings(results.get("missing_paths", [])))
     for key, (rule, prefix) in _RULE_FINDINGS.items():
         severity = rule_severities.get(rule, DEFAULT_RULES[rule])
         if severity == "disable":
@@ -105,7 +114,11 @@ def build_report(
     }
 
 
-def build_abort_report(findings: list[dict], abort_findings: list[dict]) -> dict:
+def build_abort_report(
+    findings: list[dict],
+    abort_findings: list[dict],
+    path_findings: list[dict] | None = None,
+) -> dict:
     """Build a failed report for a run that stopped early.
 
     Args:
@@ -113,6 +126,7 @@ def build_abort_report(findings: list[dict], abort_findings: list[dict]) -> dict
         findings: Schema/YAML errors collected before the run stopped.
         abort_findings: The error(s) that stopped the run; one already present in
             findings for the same file and rule is not repeated.
+        path_findings: Missing paths skipped before the run stopped, with their severity.
 
     Returns:
     -------
@@ -124,10 +138,12 @@ def build_abort_report(findings: list[dict], abort_findings: list[dict]) -> dict
         {**f, "severity": "error"}
         for f in [*findings, *(a for a in abort_findings if (a["file"], a["rule"]) not in seen)]
     ]
+    all_findings = [*errors, *(path_findings or [])]
+    n_errors = sum(1 for f in all_findings if f["severity"] == "error")
     return {
         "passed": False,
-        "summary": {"errors": len(errors), "warnings": 0},
-        "findings": errors,
+        "summary": {"errors": n_errors, "warnings": len(all_findings) - n_errors},
+        "findings": all_findings,
     }
 
 
