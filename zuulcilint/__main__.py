@@ -162,16 +162,41 @@ def _jobs_by_file(zuul_yaml_files: list[pathlib.Path]) -> dict[pathlib.Path, lis
     }
 
 
-def _find_missing_paths(files: list[str]) -> list[str]:
-    """Return the given paths that do not exist, without duplicates."""
-    return [file for file in dict.fromkeys(files) if not pathlib.Path(file).exists()]
+def _check_paths(files: list[str]) -> list[str]:
+    """Return the given paths that do not exist, without duplicates.
+
+    Raises
+    ------
+        LintAbortError: If none of the paths exists, or one cannot be accessed.
+
+    """
+    missing = []
+    findings = []
+    for file in dict.fromkeys(files):
+        # Not Path.exists(): it can report an unreadable path as missing.
+        try:
+            pathlib.Path(file).stat()
+        except (FileNotFoundError, NotADirectoryError):  # noqa: PERF203 -- per-path result
+            missing.append(file)
+        except OSError as exc:
+            message = f"error: cannot access path: {file} ({exc.strerror})"
+            findings.append({"file": file, "rule": "path", "message": message})
+
+    if findings or len(missing) == len(set(files)):
+        for file in missing:
+            message = f"error: path does not exist: {file}"
+            findings.append({"file": file, "rule": "path", "message": message})
+        for finding in findings:
+            print(finding["message"], file=sys.stderr)
+        raise zuul_utils.LintAbortError(findings)
+
+    for file in missing:
+        print(f"Skipping {file}: path does not exist")
+    return missing
 
 
 def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
     """Get all Zuul YAML/YML files from the specified file(s) or path(s).
-
-    A path that does not exist is skipped, unless none of them exists: then
-    there is nothing to lint and the run stops.
 
     Args:
     ----
@@ -181,20 +206,7 @@ def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
     -------
         A list of Zuul YAML/YML files.
 
-    Raises:
-    ------
-        LintAbortError: If none of the paths exists.
-
     """
-    missing = _find_missing_paths(files)
-    if missing and len(missing) == len(set(files)):
-        findings = []
-        for file in missing:
-            message = f"error: path does not exist: {file}"
-            print(message, file=sys.stderr)
-            findings.append({"file": file, "rule": "path", "message": message})
-        raise zuul_utils.LintAbortError(findings)
-
     zuul_yaml_files = defaultdict(list)
     for file in files:
         for file_type, paths in zuul_utils.get_zuul_yaml_files(pathlib.Path(file)).items():
@@ -764,12 +776,16 @@ def main(argv: list[str] | None = None):
         human_stream = sys.stderr
     # Schema/YAML errors found so far, reported too if the run stops early.
     schema_findings: list[dict] = []
+    # Missing paths, with their severity, for the same purpose.
+    path_findings: list[dict] = []
     with contextlib.redirect_stdout(human_stream):
         try:
-            _run(args, report_stream, schema_findings)
+            _run(args, report_stream, schema_findings, path_findings)
         except zuul_utils.LintAbortError as exc:
             if args.output_format != "text":
-                report = zuul_report.build_abort_report(schema_findings, exc.findings)
+                report = zuul_report.build_abort_report(
+                    schema_findings, exc.findings, path_findings,
+                )
                 _write_report(report, args, report_stream)
             raise
 
@@ -789,12 +805,17 @@ def _config_file_for_report(config_path: str | None) -> str | None:
     return str(path) if path is not None else None
 
 
-def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -> None:
+def _run(
+    args: argparse.Namespace,
+    report_stream,
+    schema_findings: list[dict],
+    path_findings: list[dict],
+) -> None:
     """Run the linter for parsed arguments; exits via print_results().
 
     Raises
     ------
-        LintAbortError: If the run stops early (bad config, no existing path, unparsable YAML).
+        LintAbortError: If the run stops early (bad config, no usable path, unparsable YAML).
 
     """
     try:
@@ -811,7 +832,16 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
     effective_wae: bool = args.warnings_as_errors or config.get("warnings-as-errors", False)
 
     schema = zuul_utils.get_zuul_schema(schema_file=args.schema)
-    all_zuul_yaml_files = get_all_zuul_yaml_files(args.file)
+    missing_paths = _check_paths(args.file)
+    if effective_wae or not args.ignore_warnings:
+        severity = "error" if effective_wae else "warning"
+        path_findings.extend(
+            {**finding, "severity": severity}
+            for finding in zuul_report.missing_path_findings(missing_paths)
+        )
+    all_zuul_yaml_files = get_all_zuul_yaml_files(
+        [file for file in args.file if file not in missing_paths],
+    )
 
     # Apply include/exclude glob filters from config (repo-relative POSIX paths).
     include_pats: list[str] = config.get("include", [])
@@ -833,7 +863,7 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
     results = {
         "yaml_schema_errors": 0,
         "bad_yaml_files": zuul_bad_yaml,
-        "missing_paths": _find_missing_paths(args.file),
+        "missing_paths": missing_paths,
         "duplicated_jobs": [],
         "inexistent_nodesets": [],
         "inexistent_secrets": [],

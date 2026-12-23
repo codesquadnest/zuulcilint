@@ -200,7 +200,7 @@ parseable result and an `--output-file` left by an earlier run is overwritten.
 Such a report has `"passed": false` and lists the errors found so far plus the
 one that stopped the run, at `error` severity: `yaml-syntax` (a file that cannot
 be parsed), `config` (an invalid or missing configuration file), `path` (none of
-the paths given on the command line exists) or `schema-file` (a missing or
+the paths given on the command line exists, or one cannot be accessed) or `schema-file` (a missing or
 invalid `--schema` file) or `schema` (a data file that is not a Zuul
 configuration). The exit status is 1 and the message is still printed
 on stderr.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 
 import pytest
 
@@ -93,3 +94,32 @@ def test_json_report(flags, severities, valid, missing, capsys):
 def test_same_missing_path_twice_fails(missing):
     """Repeating a missing path does not count as having something to lint."""
     assert _run([missing, missing]) == 1
+
+
+def test_inaccessible_path_is_fatal(valid, missing, monkeypatch, capsys):
+    """A path that cannot be accessed is an error, not a missing path."""
+    real_stat = pathlib.Path.stat
+
+    def stat(self, **kwargs):
+        if str(self) == missing:
+            raise PermissionError(13, "Permission denied", missing)
+        return real_stat(self, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "stat", stat)
+    assert _run([valid, missing]) == 1
+    assert f"cannot access path: {missing} (Permission denied)" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("flags", "severities"),
+    [([], ["warning"]), (["--warnings-as-errors"], ["error"]), (["-i"], [])],
+)
+def test_abort_report_keeps_missing_path(flags, severities, tmp_path, missing, capsys):
+    """A run stopped later by unparsable YAML still reports the missing path."""
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("- job: [\n", encoding="utf-8")
+    assert _run([*flags, "--output-format", "json", str(bad), missing]) == 1
+    report = json.loads(capsys.readouterr().out)
+    found = [f["severity"] for f in report["findings"] if f["rule"] == "path"]
+    assert found == severities
+    assert report["summary"]["warnings"] == severities.count("warning")
