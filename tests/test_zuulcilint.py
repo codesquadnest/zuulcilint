@@ -81,10 +81,10 @@ def test_secret_requires_exactly_one_of_data_or_oidc():
     assert "Validation error:" in exc_info.value.stderr.decode("utf-8")
 
 
-def test_missing_path_fails():
-    """A path that does not exist is an error, not a silent skip (typos in CI)."""
+def test_all_paths_missing_fails():
+    """With no existing path there is nothing to lint: an error, not a silent pass."""
     result = subprocess.run(
-        ["python3", "-m", "zuulcilint", "tests/zuul_data", "tests/does-not-exist"],
+        ["python3", "-m", "zuulcilint", "tests/does-not-exist"],
         capture_output=True,
         check=False,
     )

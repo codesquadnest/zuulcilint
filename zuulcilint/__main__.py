@@ -162,8 +162,16 @@ def _jobs_by_file(zuul_yaml_files: list[pathlib.Path]) -> dict[pathlib.Path, lis
     }
 
 
+def _find_missing_paths(files: list[str]) -> list[str]:
+    """Return the given paths that do not exist, without duplicates."""
+    return [file for file in dict.fromkeys(files) if not pathlib.Path(file).exists()]
+
+
 def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
     """Get all Zuul YAML/YML files from the specified file(s) or path(s).
+
+    A path that does not exist is skipped, unless none of them exists: then
+    there is nothing to lint and the run stops.
 
     Args:
     ----
@@ -173,9 +181,13 @@ def get_all_zuul_yaml_files(files: list[str]) -> list[pathlib.Path]:
     -------
         A list of Zuul YAML/YML files.
 
+    Raises:
+    ------
+        LintAbortError: If none of the paths exists.
+
     """
-    missing = [file for file in files if not pathlib.Path(file).exists()]
-    if missing:
+    missing = _find_missing_paths(files)
+    if missing and len(missing) == len(set(files)):
         findings = []
         for file in missing:
             message = f"error: path does not exist: {file}"
@@ -286,6 +298,7 @@ def print_warnings(
 
     """
     n_bad_yaml = len(results["bad_yaml_files"])
+    n_missing_paths = len(results["missing_paths"])
 
     # Only include rule findings configured at "warning" severity.
     n_duplicate_jobs = (
@@ -317,6 +330,7 @@ def print_warnings(
 
     n_total = (
         n_bad_yaml
+        + n_missing_paths
         + n_duplicate_jobs
         + n_nodeset
         + n_secret
@@ -339,6 +353,14 @@ def print_warnings(
         )
         for file_path in results["bad_yaml_files"]:
             print(f"{file_path}")
+
+    _print_findings(
+        "Missing path",
+        "paths that do not exist",
+        results["missing_paths"],
+        n_missing_paths,
+        severity,
+    )
 
     if n_duplicate_jobs:
         zuul_utils.print_bold(f"Duplicate job {severity.value}s:", severity)
@@ -407,11 +429,14 @@ def _build_extra_message(
     counts: dict[str, int],
     severities: dict[str, str],
     n_bad_yaml: int,
+    n_missing_paths: int,
 ) -> str:
     """Build the warnings-as-errors detail message appended to the failure summary."""
     extra_msg = ""
     if n_bad_yaml:
         extra_msg += f"\nFile extension errors: {n_bad_yaml}"
+    if n_missing_paths:
+        extra_msg += f"\nMissing path errors: {n_missing_paths}"
     if severities["check-duplicated-jobs"] == "warning" and counts["check-duplicated-jobs"]:
         extra_msg += f"\nDuplicated jobs errors: {counts['check-duplicated-jobs']}"
     if severities["check-inexistent-nodesets"] == "warning" and counts["check-inexistent-nodesets"]:
@@ -484,17 +509,20 @@ def print_results(
     counts = _rule_counts(results)
     n_yaml_errors = results["yaml_schema_errors"]
     n_bad_yaml = len(results["bad_yaml_files"])
+    n_missing_paths = len(results["missing_paths"])
 
-    # Findings at "error" severity contribute to the error count; "warning"
-    # severity (plus bad_yaml_files, which is always a warning) to the warning count.
+    # Findings at "error" severity contribute to the error count; "warning" severity (plus
+    # bad_yaml_files and missing_paths, which are always warnings) to the warning count.
     total_errs = n_yaml_errors + _count_at_severity(counts, severities, "error")
-    total_warnings = n_bad_yaml + _count_at_severity(counts, severities, "warning")
+    total_warnings = (
+        n_bad_yaml + n_missing_paths + _count_at_severity(counts, severities, "warning")
+    )
 
     extra_msg = ""
     # --warnings-as-errors flag has higher precedence than --ignore-warnings.
     if warnings_as_errors:
         total_errs += total_warnings
-        extra_msg = _build_extra_message(counts, severities, n_bad_yaml)
+        extra_msg = _build_extra_message(counts, severities, n_bad_yaml, n_missing_paths)
         print_warnings(results=results, rule_severities=rule_severities, severity=MsgSeverity.ERROR)
     elif not ignore_warnings:
         print_warnings(results=results, rule_severities=rule_severities)
@@ -766,7 +794,7 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
 
     Raises
     ------
-        LintAbortError: If the run stops early (bad config, missing path, unparsable YAML).
+        LintAbortError: If the run stops early (bad config, no existing path, unparsable YAML).
 
     """
     try:
@@ -805,6 +833,7 @@ def _run(args: argparse.Namespace, report_stream, schema_findings: list[dict]) -
     results = {
         "yaml_schema_errors": 0,
         "bad_yaml_files": zuul_bad_yaml,
+        "missing_paths": _find_missing_paths(args.file),
         "duplicated_jobs": [],
         "inexistent_nodesets": [],
         "inexistent_secrets": [],

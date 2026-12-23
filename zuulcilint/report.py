@@ -80,6 +80,10 @@ def build_report(
         }
         for path in results["bad_yaml_files"]
     ]
+    warnings.extend(
+        {"file": path, "rule": "path", "message": f"path does not exist: {path}"}
+        for path in results.get("missing_paths", [])
+    )
     for key, (rule, prefix) in _RULE_FINDINGS.items():
         severity = rule_severities.get(rule, DEFAULT_RULES[rule])
         if severity == "disable":
